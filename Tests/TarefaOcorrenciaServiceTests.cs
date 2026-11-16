@@ -119,6 +119,41 @@ public class TarefaOcorrenciaServiceTests
         Assert.Contains("CT-001", tarefa.Observacao);
     }
 
+    [Theory]
+    [InlineData("Encerrado")]
+    [InlineData("Suspenso")]
+    public async Task ObterAgendaAsync_NaoDeveMostrarLembreteDeMedicaoJaCriadoDeContratoNaoAtivo(string novoStatus)
+    {
+        var (service, context) = CriarService();
+        var contrato = CriarContratoComMedicao(context, "CT-ENC", diaFimPeriodo: 10, diasAntecedenciaAlerta: 7, fornecedorNome: "Target");
+
+        // Lembrete nasce enquanto o contrato está Ativo...
+        Assert.Single((await service.ObterAgendaAsync()).Where(a => a.ContratoId == contrato.Id));
+
+        // ...e o contrato é encerrado/suspenso depois: o lembrete pendente some da agenda.
+        contrato.Status = novoStatus;
+        context.SaveChanges();
+        Assert.Empty((await service.ObterAgendaAsync()).Where(a => a.ContratoId == contrato.Id));
+
+        // Reativar traz o lembrete de volta (nada foi apagado).
+        contrato.Status = "Ativo";
+        context.SaveChanges();
+        Assert.Single((await service.ObterAgendaAsync()).Where(a => a.ContratoId == contrato.Id));
+    }
+
+    [Fact]
+    public async Task ObterAgendaAsync_DeveManterTarefasSemContratoMesmoComContratosEncerrados()
+    {
+        var (service, context) = CriarService();
+        CriarContratoComMedicao(context, "CT-ENC2", diaFimPeriodo: 10, diasAntecedenciaAlerta: 7, status: "Encerrado");
+        await service.CriarTarefaUnicaAsync(new CreateTarefaUnicaDto { Titulo = "Tarefa avulsa", Data = Hoje });
+
+        var agenda = await service.ObterAgendaAsync();
+
+        Assert.Single(agenda);
+        Assert.Equal("Tarefa avulsa", agenda[0].Titulo);
+    }
+
     [Fact]
     public async Task GarantirOcorrenciasDeMedicaoAsync_NaoDeveGerarQuandoPeriodoAindaEstaLonge()
     {

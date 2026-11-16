@@ -193,8 +193,12 @@ public class TarefaOcorrenciaService : ITarefaOcorrenciaService
 
         var hoje = DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
 
+        // Lembretes de medição (ContratoId preenchido) só valem para contrato Ativo. Os já criados antes de o
+        // contrato ser Encerrado/Suspenso continuam no banco (voltam a aparecer se o contrato for reativado),
+        // mas não podem poluir a Agenda nem o Relatório para validação.
         var ocorrencias = await _context.TarefaOcorrencias
-            .Where(o => o.Status == TarefaOcorrenciaStatus.Pendente)
+            .Where(o => o.Status == TarefaOcorrenciaStatus.Pendente
+                && (o.ContratoId == null || _context.Contratos.Any(c => c.Id == o.ContratoId && c.Status == ContratoStatus.Ativo)))
             .OrderBy(o => o.DataPrevistaAtual)
             .ToListAsync();
 
