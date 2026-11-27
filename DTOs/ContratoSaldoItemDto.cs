@@ -11,5 +11,8 @@ public class ContratoSaldoItemDto
     public decimal SaldoQuantidade { get; set; }
     public decimal ValorUnitario { get; set; }
     public decimal ValorContratadoAtual { get; set; }
+    // Soma do faturamento direto (terceiro → Hope) lançado neste item; já descontado em SaldoValor.
+    public decimal FaturadoDireto { get; set; }
     public decimal SaldoValor { get; set; }
+    public List<FaturamentoDiretoDto> FaturamentosDiretos { get; set; } = [];
 }

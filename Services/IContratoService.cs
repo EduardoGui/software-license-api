@@ -20,6 +20,9 @@ public interface IContratoService
     Task<List<AditivoDto>> ListarAditivosAsync(int contratoId);
     Task<AditivoDto> CriarAditivoAsync(int contratoId, CreateAditivoDto dto);
     Task<AditivoDto> FormalizarAditivoAsync(int contratoId, int aditivoId);
+    Task<FaturamentoDiretoDto> CriarFaturamentoDiretoAsync(int contratoId, CreateFaturamentoDiretoDto dto);
+    Task<FaturamentoDiretoDto> AtualizarFaturamentoDiretoAsync(int contratoId, int faturamentoId, UpdateFaturamentoDiretoDto dto);
+    Task ExcluirFaturamentoDiretoAsync(int contratoId, int faturamentoId);
     Task<List<MedicaoBmDto>> ListarMedicoesAsync(int contratoId);
     Task<MedicaoBmDto> ObterMedicaoAsync(int contratoId, int medicaoId);
     Task<MedicaoBmDto> CriarMedicaoBmAsync(int contratoId, CreateMedicaoBmDto dto);

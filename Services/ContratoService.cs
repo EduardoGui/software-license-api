@@ -292,6 +292,12 @@ public class ContratoService : IContratoService
             throw new BusinessRuleException("Este item não pode ser excluído porque já tem Aditivo registrado contra ele.");
         }
 
+        var temFaturamentoDireto = await _context.FaturamentosDiretos.AnyAsync(f => f.ContratoItemId == itemId);
+        if (temFaturamentoDireto)
+        {
+            throw new BusinessRuleException("Este item não pode ser excluído porque tem faturamento direto lançado contra ele.");
+        }
+
         _context.ContratoItens.Remove(item);
         await _context.SaveChangesAsync();
 
@@ -1065,12 +1071,24 @@ public class ContratoService : IContratoService
                 : anterior.SaldoValorDepois + (quantidadeAtual - anterior.QuantidadeContratadaNoMomento) * valorUnitario;
         }
 
+        var faturamentosDiretos = await _context.FaturamentosDiretos
+            .Where(f => f.ContratoId == contratoId)
+            .OrderBy(f => f.DataEmissao).ThenBy(f => f.Id)
+            .ToListAsync();
+
+        List<FaturamentoDiretoDto> FaturamentosDoItem(int? contratoItemId, int? aditivoItemId) => faturamentosDiretos
+            .Where(f => f.ContratoItemId == contratoItemId && f.AditivoItemId == aditivoItemId)
+            .Select(ParaFaturamentoDiretoDto)
+            .ToList();
+
         var resultado = new List<ContratoSaldoItemDto>();
 
         foreach (var item in contrato.Itens)
         {
             var quantidadeAtual = item.QuantidadeContratada + deltasPorContratoItem.GetValueOrDefault(item.Id, 0m);
             var jaMedido = JaMedido(item.Id, null);
+            var fatDiretos = FaturamentosDoItem(item.Id, null);
+            var faturadoDireto = fatDiretos.Sum(f => f.Valor);
 
             resultado.Add(new ContratoSaldoItemDto
             {
@@ -1083,7 +1101,9 @@ public class ContratoService : IContratoService
                 SaldoQuantidade = quantidadeAtual - jaMedido,
                 ValorUnitario = item.ValorUnitario,
                 ValorContratadoAtual = quantidadeAtual * item.ValorUnitario,
-                SaldoValor = SaldoValorAntesDe(item.Id, null, quantidadeAtual, item.ValorUnitario),
+                FaturadoDireto = faturadoDireto,
+                SaldoValor = SaldoValorAntesDe(item.Id, null, quantidadeAtual, item.ValorUnitario) - faturadoDireto,
+                FaturamentosDiretos = fatDiretos,
             });
         }
 
@@ -1092,6 +1112,8 @@ public class ContratoService : IContratoService
             var quantidadeAtual = novoItem.DeltaQuantidade + deltasPorAditivoItem.GetValueOrDefault(novoItem.Id, 0m);
             var valorUnitario = novoItem.NovoValorUnitario ?? 0m;
             var jaMedido = JaMedido(null, novoItem.Id);
+            var fatDiretos = FaturamentosDoItem(null, novoItem.Id);
+            var faturadoDireto = fatDiretos.Sum(f => f.Valor);
 
             resultado.Add(new ContratoSaldoItemDto
             {
@@ -1104,12 +1126,139 @@ public class ContratoService : IContratoService
                 SaldoQuantidade = quantidadeAtual - jaMedido,
                 ValorUnitario = valorUnitario,
                 ValorContratadoAtual = quantidadeAtual * valorUnitario,
-                SaldoValor = SaldoValorAntesDe(null, novoItem.Id, quantidadeAtual, valorUnitario),
+                FaturadoDireto = faturadoDireto,
+                SaldoValor = SaldoValorAntesDe(null, novoItem.Id, quantidadeAtual, valorUnitario) - faturadoDireto,
+                FaturamentosDiretos = fatDiretos,
             });
         }
 
         return resultado;
     }
+
+    public async Task<FaturamentoDiretoDto> CriarFaturamentoDiretoAsync(int contratoId, CreateFaturamentoDiretoDto dto)
+    {
+        await BuscarOuFalhar(contratoId);
+
+        if ((dto.ContratoItemId is null) == (dto.AditivoItemId is null))
+        {
+            throw new BusinessRuleException("Informe o item do contrato ou o item de aditivo (apenas um).");
+        }
+
+        ValidarFaturamentoDireto(dto.FornecedorNome, dto.Valor, dto.NumeroNota, dto.DataEmissao);
+
+        if (dto.ContratoItemId is not null)
+        {
+            var itemDoContrato = await _context.ContratoItens.AnyAsync(i => i.Id == dto.ContratoItemId && i.ContratoId == contratoId);
+            if (!itemDoContrato)
+            {
+                throw new NotFoundException($"Item {dto.ContratoItemId} não encontrado neste contrato.");
+            }
+        }
+        else
+        {
+            // Só item NOVO criado por aditivo Formalizado deste contrato (linhas que apenas somam quantidade a um item existente não são itens).
+            var itemDeAditivo = await _context.AditivoItens.AnyAsync(i =>
+                i.Id == dto.AditivoItemId
+                && i.ContratoItemId == null
+                && i.AditivoItemOrigemId == null
+                && i.Aditivo.ContratoId == contratoId
+                && i.Aditivo.Status == AditivoStatus.Formalizado);
+            if (!itemDeAditivo)
+            {
+                throw new NotFoundException($"Item de aditivo {dto.AditivoItemId} não encontrado neste contrato (o aditivo precisa estar Formalizado).");
+            }
+        }
+
+        var agora = _timeProvider.GetUtcNow().UtcDateTime;
+        var faturamento = new FaturamentoDireto
+        {
+            ContratoId = contratoId,
+            ContratoItemId = dto.ContratoItemId,
+            AditivoItemId = dto.AditivoItemId,
+            FornecedorNome = dto.FornecedorNome.Trim(),
+            Valor = dto.Valor,
+            NumeroNota = dto.NumeroNota.Trim(),
+            DataEmissao = dto.DataEmissao,
+            DataCriacao = agora,
+            DataAtualizacao = agora,
+        };
+
+        _context.FaturamentosDiretos.Add(faturamento);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Faturamento direto {FaturamentoId} lançado no contrato {ContratoId}", faturamento.Id, contratoId);
+
+        return ParaFaturamentoDiretoDto(faturamento);
+    }
+
+    public async Task<FaturamentoDiretoDto> AtualizarFaturamentoDiretoAsync(int contratoId, int faturamentoId, UpdateFaturamentoDiretoDto dto)
+    {
+        var faturamento = await BuscarFaturamentoDiretoOuFalhar(contratoId, faturamentoId);
+
+        ValidarFaturamentoDireto(dto.FornecedorNome, dto.Valor, dto.NumeroNota, dto.DataEmissao);
+
+        faturamento.FornecedorNome = dto.FornecedorNome.Trim();
+        faturamento.Valor = dto.Valor;
+        faturamento.NumeroNota = dto.NumeroNota.Trim();
+        faturamento.DataEmissao = dto.DataEmissao;
+        faturamento.DataAtualizacao = _timeProvider.GetUtcNow().UtcDateTime;
+
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Faturamento direto {FaturamentoId} do contrato {ContratoId} atualizado", faturamentoId, contratoId);
+
+        return ParaFaturamentoDiretoDto(faturamento);
+    }
+
+    public async Task ExcluirFaturamentoDiretoAsync(int contratoId, int faturamentoId)
+    {
+        var faturamento = await BuscarFaturamentoDiretoOuFalhar(contratoId, faturamentoId);
+
+        _context.FaturamentosDiretos.Remove(faturamento);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Faturamento direto {FaturamentoId} do contrato {ContratoId} excluído", faturamentoId, contratoId);
+    }
+
+    private async Task<FaturamentoDireto> BuscarFaturamentoDiretoOuFalhar(int contratoId, int faturamentoId)
+    {
+        return await _context.FaturamentosDiretos.FirstOrDefaultAsync(f => f.Id == faturamentoId && f.ContratoId == contratoId)
+            ?? throw new NotFoundException($"Faturamento direto {faturamentoId} não encontrado neste contrato.");
+    }
+
+    private static void ValidarFaturamentoDireto(string fornecedorNome, decimal valor, string numeroNota, DateOnly dataEmissao)
+    {
+        if (string.IsNullOrWhiteSpace(fornecedorNome))
+        {
+            throw new BusinessRuleException("Informe o fornecedor.");
+        }
+
+        if (string.IsNullOrWhiteSpace(numeroNota))
+        {
+            throw new BusinessRuleException("Informe o número da nota.");
+        }
+
+        if (valor <= 0)
+        {
+            throw new BusinessRuleException("O valor deve ser maior que zero.");
+        }
+
+        if (dataEmissao == default)
+        {
+            throw new BusinessRuleException("Informe a data de emissão.");
+        }
+    }
+
+    private static FaturamentoDiretoDto ParaFaturamentoDiretoDto(FaturamentoDireto f) => new()
+    {
+        Id = f.Id,
+        ContratoItemId = f.ContratoItemId,
+        AditivoItemId = f.AditivoItemId,
+        FornecedorNome = f.FornecedorNome,
+        Valor = f.Valor,
+        NumeroNota = f.NumeroNota,
+        DataEmissao = f.DataEmissao,
+    };
 
     // Contexto compartilhado por CriarMedicaoBmAsync e ObterSaldoAsync: deltas de quantidade por
     // item (só Aditivos Formalizados), itens novos criados por Aditivo, e o histórico de itens de

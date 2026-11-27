@@ -1427,6 +1427,57 @@ namespace SoftwareLicense.Api.Migrations
                     b.ToTable("FaturasOperadoraSaudeAnexos");
                 });
 
+            modelBuilder.Entity("SoftwareLicense.Api.Entities.FaturamentoDireto", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AditivoItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ContratoId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ContratoItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("DataAtualizacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataCriacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("DataEmissao")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FornecedorNome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NumeroNota")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AditivoItemId");
+
+                    b.HasIndex("ContratoId");
+
+                    b.HasIndex("ContratoItemId");
+
+                    b.ToTable("FaturamentosDiretos");
+                });
+
             modelBuilder.Entity("SoftwareLicense.Api.Entities.Feriado", b =>
                 {
                     b.Property<int>("Id")
@@ -4128,6 +4179,31 @@ namespace SoftwareLicense.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("FaturaOperadoraSaude");
+                });
+
+            modelBuilder.Entity("SoftwareLicense.Api.Entities.FaturamentoDireto", b =>
+                {
+                    b.HasOne("SoftwareLicense.Api.Entities.AditivoItem", "AditivoItem")
+                        .WithMany()
+                        .HasForeignKey("AditivoItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SoftwareLicense.Api.Entities.Contrato", "Contrato")
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SoftwareLicense.Api.Entities.ContratoItem", "ContratoItem")
+                        .WithMany()
+                        .HasForeignKey("ContratoItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AditivoItem");
+
+                    b.Navigation("Contrato");
+
+                    b.Navigation("ContratoItem");
                 });
 
             modelBuilder.Entity("SoftwareLicense.Api.Entities.Licenca", b =>

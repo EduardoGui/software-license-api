@@ -164,6 +164,27 @@ public class ContratosController : ControllerBase
         return Ok(aditivo);
     }
 
+    [HttpPost("{id:int}/faturamentos-diretos")]
+    public async Task<ActionResult<FaturamentoDiretoDto>> CriarFaturamentoDireto(int id, CreateFaturamentoDiretoDto dto)
+    {
+        var faturamento = await _contratoService.CriarFaturamentoDiretoAsync(id, dto);
+        return Ok(faturamento);
+    }
+
+    [HttpPut("{id:int}/faturamentos-diretos/{faturamentoId:int}")]
+    public async Task<ActionResult<FaturamentoDiretoDto>> AtualizarFaturamentoDireto(int id, int faturamentoId, UpdateFaturamentoDiretoDto dto)
+    {
+        var faturamento = await _contratoService.AtualizarFaturamentoDiretoAsync(id, faturamentoId, dto);
+        return Ok(faturamento);
+    }
+
+    [HttpDelete("{id:int}/faturamentos-diretos/{faturamentoId:int}")]
+    public async Task<IActionResult> ExcluirFaturamentoDireto(int id, int faturamentoId)
+    {
+        await _contratoService.ExcluirFaturamentoDiretoAsync(id, faturamentoId);
+        return NoContent();
+    }
+
     [HttpGet("{id:int}/medicoes")]
     public async Task<ActionResult<List<MedicaoBmDto>>> ListarMedicoes(int id)
     {

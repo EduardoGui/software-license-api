@@ -1715,4 +1715,165 @@ public class ContratoServiceTests
             Itens = [new CreateAditivoItemDto { ContratoItemId = item.ContratoItemId, AditivoItemOrigemId = aditivo1.Itens.Single().Id, DeltaQuantidade = 1m }],
         }));
     }
+
+    private static CreateFaturamentoDiretoDto CriarFatDiretoDto(int? contratoItemId, int? aditivoItemId, decimal valor = 30976.65m) => new()
+    {
+        ContratoItemId = contratoItemId,
+        AditivoItemId = aditivoItemId,
+        FornecedorNome = "Sondagem SP",
+        Valor = valor,
+        NumeroNota = "052/2026",
+        DataEmissao = new DateOnly(2026, 11, 25),
+    };
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DeveReduzirSaldoValorDoItemSemMexerNaQuantidade()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contrato = await service.CreateAsync(CriarDtoValido(fornecedor.Id));
+        var itemId = (await service.ObterSaldoAsync(contrato.Id)).Single().ContratoItemId;
+
+        await service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(itemId, null, 50000m));
+
+        var linha = (await service.ObterSaldoAsync(contrato.Id)).Single();
+        Assert.Equal(50000m, linha.FaturadoDireto);
+        Assert.Equal(165000m - 50000m, linha.SaldoValor);
+        Assert.Equal(12m, linha.SaldoQuantidade);
+        var lancamento = Assert.Single(linha.FaturamentosDiretos);
+        Assert.Equal("Sondagem SP", lancamento.FornecedorNome);
+        Assert.Equal("052/2026", lancamento.NumeroNota);
+    }
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DevePermitirItemNovoDeAditivoFormalizado()
+    {
+        var (service, _, contrato, aditivo1) = await CriarContratoComItemNovoDeAditivoAsync();
+        var aditivoItemId = aditivo1.Itens.Single().Id;
+        var antes = (await service.ObterSaldoAsync(contrato.Id)).First(s => s.AditivoItemId == aditivoItemId).SaldoValor;
+
+        await service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(null, aditivoItemId, 1000m));
+
+        var linha = (await service.ObterSaldoAsync(contrato.Id)).First(s => s.AditivoItemId == aditivoItemId);
+        Assert.Equal(1000m, linha.FaturadoDireto);
+        Assert.Equal(antes - 1000m, linha.SaldoValor);
+    }
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DeveRejeitarItemDeAditivoPrevisto()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contrato = await service.CreateAsync(CriarDtoValido(fornecedor.Id));
+        var aditivo = await service.CriarAditivoAsync(contrato.Id, new CreateAditivoDto
+        {
+            Descricao = "Item novo",
+            DataAssinatura = new DateOnly(2026, 3, 1),
+            DataEfeito = new DateOnly(2026, 3, 1),
+            Itens = [new CreateAditivoItemDto { DescricaoNovoItem = "Sondagem", UnidadeNovoItem = "VB", DeltaQuantidade = 1m, NovoValorUnitario = 100m }],
+        });
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(null, aditivo.Itens.Single().Id)));
+    }
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DeveRejeitarItemDeOutroContrato()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contratoA = await service.CreateAsync(CriarDtoValido(fornecedor.Id, "SUB_HOPE_0001_2026"));
+        var contratoB = await service.CreateAsync(CriarDtoValido(fornecedor.Id, "SUB_HOPE_0002_2026"));
+        var itemDeB = (await service.ObterSaldoAsync(contratoB.Id)).Single().ContratoItemId;
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.CriarFaturamentoDiretoAsync(contratoA.Id, CriarFatDiretoDto(itemDeB, null)));
+    }
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DeveExigirExatamenteUmItem()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contrato = await service.CreateAsync(CriarDtoValido(fornecedor.Id));
+        var itemId = (await service.ObterSaldoAsync(contrato.Id)).Single().ContratoItemId;
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(null, null)));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(itemId, 1)));
+    }
+
+    [Fact]
+    public async Task CriarFaturamentoDiretoAsync_DeveRejeitarValorZeroEDadosEmBranco()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contrato = await service.CreateAsync(CriarDtoValido(fornecedor.Id));
+        var itemId = (await service.ObterSaldoAsync(contrato.Id)).Single().ContratoItemId;
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(itemId, null, 0m)));
+
+        var semNota = CriarFatDiretoDto(itemId, null);
+        semNota.NumeroNota = " ";
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CriarFaturamentoDiretoAsync(contrato.Id, semNota));
+
+        var semData = CriarFatDiretoDto(itemId, null);
+        semData.DataEmissao = default;
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CriarFaturamentoDiretoAsync(contrato.Id, semData));
+    }
+
+    [Fact]
+    public async Task AtualizarEExcluirFaturamentoDiretoAsync_DevemAjustarOSaldo()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contrato = await service.CreateAsync(CriarDtoValido(fornecedor.Id));
+        var itemId = (await service.ObterSaldoAsync(contrato.Id)).Single().ContratoItemId;
+        var criado = await service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(itemId, null, 1000m));
+
+        await service.AtualizarFaturamentoDiretoAsync(contrato.Id, criado.Id, new UpdateFaturamentoDiretoDto
+        {
+            FornecedorNome = "PNS Tools",
+            Valor = 14565.80m,
+            NumeroNota = "6995",
+            DataEmissao = new DateOnly(2026, 11, 24),
+        });
+
+        var linha = (await service.ObterSaldoAsync(contrato.Id)).Single();
+        Assert.Equal(14565.80m, linha.FaturadoDireto);
+        Assert.Equal("PNS Tools", linha.FaturamentosDiretos.Single().FornecedorNome);
+
+        await service.ExcluirFaturamentoDiretoAsync(contrato.Id, criado.Id);
+
+        linha = (await service.ObterSaldoAsync(contrato.Id)).Single();
+        Assert.Equal(0m, linha.FaturadoDireto);
+        Assert.Equal(165000m, linha.SaldoValor);
+        Assert.Empty(linha.FaturamentosDiretos);
+    }
+
+    [Fact]
+    public async Task ExcluirFaturamentoDiretoAsync_DeveRejeitarLancamentoDeOutroContrato()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var contratoA = await service.CreateAsync(CriarDtoValido(fornecedor.Id, "SUB_HOPE_0001_2026"));
+        var contratoB = await service.CreateAsync(CriarDtoValido(fornecedor.Id, "SUB_HOPE_0002_2026"));
+        var itemA = (await service.ObterSaldoAsync(contratoA.Id)).Single().ContratoItemId;
+        var criado = await service.CriarFaturamentoDiretoAsync(contratoA.Id, CriarFatDiretoDto(itemA, null));
+
+        await Assert.ThrowsAsync<NotFoundException>(() => service.ExcluirFaturamentoDiretoAsync(contratoB.Id, criado.Id));
+    }
+
+    [Fact]
+    public async Task ExcluirItemAsync_DeveBloquearItemComFaturamentoDireto()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var dto = CriarDtoValido(fornecedor.Id);
+        dto.Itens.Add(new CreateContratoItemDto { Descricao = "Segundo item", Unidade = "VB", QuantidadeContratada = 1m, ValorUnitario = 100m });
+        var contrato = await service.CreateAsync(dto);
+        var itemId = (await service.ObterSaldoAsync(contrato.Id)).First().ContratoItemId;
+        await service.CriarFaturamentoDiretoAsync(contrato.Id, CriarFatDiretoDto(itemId, null));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.ExcluirItemAsync(contrato.Id, itemId!.Value));
+    }
 }

@@ -62,6 +62,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ContratoAnexo> ContratoAnexos => Set<ContratoAnexo>();
     public DbSet<Aditivo> Aditivos => Set<Aditivo>();
     public DbSet<AditivoItem> AditivoItens => Set<AditivoItem>();
+    public DbSet<FaturamentoDireto> FaturamentosDiretos => Set<FaturamentoDireto>();
     public DbSet<MedicaoBm> MedicaoBms => Set<MedicaoBm>();
     public DbSet<MedicaoBmItem> MedicaoBmItens => Set<MedicaoBmItem>();
     public DbSet<MedicaoBmItemRateioUa> MedicaoBmItemRateiosUa => Set<MedicaoBmItemRateioUa>();
@@ -582,6 +583,19 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(i => i.ContratoItem).WithMany().HasForeignKey(i => i.ContratoItemId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(i => i.AditivoItemOrigemId);
             entity.HasOne(i => i.AditivoItemOrigem).WithMany().HasForeignKey(i => i.AditivoItemOrigemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<FaturamentoDireto>(entity =>
+        {
+            entity.Property(f => f.FornecedorNome).IsRequired().HasMaxLength(200);
+            entity.Property(f => f.NumeroNota).IsRequired().HasMaxLength(50);
+            entity.Property(f => f.Valor).HasPrecision(18, 2);
+            entity.HasIndex(f => f.ContratoId);
+            entity.HasIndex(f => f.ContratoItemId);
+            entity.HasIndex(f => f.AditivoItemId);
+            entity.HasOne(f => f.Contrato).WithMany().HasForeignKey(f => f.ContratoId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(f => f.ContratoItem).WithMany().HasForeignKey(f => f.ContratoItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(f => f.AditivoItem).WithMany().HasForeignKey(f => f.AditivoItemId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<MedicaoBm>(entity =>
