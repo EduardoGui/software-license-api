@@ -297,4 +297,91 @@ public class PlanoSaudeCoparticipacaoImportacaoServiceTests
             () => service.PreviaAsync(Planilha(("SPE", "VALOR", [new Linha("TI", "ANA SOUZA", 10m)])), 2026, 10));
         Assert.Contains("aba \"HOPE\"", semHope.Message);
     }
+
+    // Arquivo bruto da operadora (AMILCOPART): sem cabeçalho de colunas; abertura (tipo 1), detalhes (tipo 2) e rodapé (tipo 3, total em centavos).
+    private static MemoryStream PlanilhaBruta(string nomeAba, long totalRodapeCentavos, params Linha[] linhas)
+    {
+        using var wb = new XLWorkbook();
+        var aba = wb.Worksheets.Add(nomeAba);
+        aba.Cell(1, 1).Value = 1;
+        aba.Cell(1, 2).Value = "AMILCOPART";
+        aba.Cell(1, 3).Value = 202611;
+        aba.Cell(1, 9).Value = "VALOR COPART";
+
+        var r = 2;
+        foreach (var l in linhas)
+        {
+            aba.Cell(r, 1).Value = 2;
+            aba.Cell(r, 2).Value = 2897108000;
+            aba.Cell(r, 3).Value = 27169;
+            aba.Cell(r, 4).Value = 0;
+            aba.Cell(r, 5).Value = l.Parentesco;
+            aba.Cell(r, 6).Value = l.Mo;
+            aba.Cell(r, 7).Value = "98272228";
+            aba.Cell(r, 8).Value = l.Nome + "     ";
+            aba.Cell(r, 9).Value = l.Valor;
+            aba.Cell(r, 10).Value = "E";
+            aba.Cell(r, 11).Value = 20261013;
+            aba.Cell(r, 12).Value = "Otorrinolaringologia";
+            aba.Cell(r, 14).Value = l.Competencia;
+            aba.Cell(r, 15).Value = "J";
+            aba.Cell(r, 16).Value = "Exames Especiais";
+            r++;
+        }
+
+        aba.Cell(r, 1).Value = 3;
+        aba.Cell(r, 2).Value = linhas.Length + 2;
+        aba.Cell(r, 3).Value = totalRodapeCentavos;
+
+        var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        ms.Position = 0;
+        return ms;
+    }
+
+    [Fact]
+    public async Task PreviaAsync_DeveLerDiretoOFormatoBrutoDaOperadoraSomandoPorPessoa()
+    {
+        var (service, context) = CriarService();
+        var ana = CriarUsuario(context, "Ana Souza");
+        CriarDependente(context, ana.Id, "Maria Souza");
+        var arquivo = PlanilhaBruta(
+            "SPE HOPE", 4260,
+            new Linha("TI", "ANA SOUZA", 10m, "202610"), new Linha("TI", "Ana Souza", 20.5m, "202611"),
+            new Linha("DE", "MARIA SOUZA", 7.5m, "202611", Mo: "98272232"), new Linha("DE", "MARIA SOUZA", 4.6m, "202611", Mo: "98272232"));
+
+        var previa = await service.PreviaAsync(arquivo, 2026, 11);
+
+        Assert.True(previa.PodeConfirmar);
+        Assert.Equal((1, 1), (previa.Importavel.Titulares, previa.Importavel.Dependentes));
+        Assert.Equal(42.6m, previa.Importavel.Coparticipacao); // 10 + 20,50 + 7,50 + 4,60
+        Assert.Contains(previa.Avisos, a => a.Contains("formato bruto") && a.Contains("SPE HOPE"));
+        Assert.Contains(previa.Avisos, a => a.Contains("10/2026") && a.Contains("11/2026"));
+        Assert.DoesNotContain(previa.Avisos, a => a.Contains("rodapé"));
+        Assert.Empty(await context.PlanoSaudeCustos.ToListAsync()); // prévia não grava
+    }
+
+    [Fact]
+    public async Task PreviaAsync_FormatoBrutoDeveAvisarQuandoASomaNaoBateComORodape()
+    {
+        var (service, context) = CriarService();
+        CriarUsuario(context, "Ana Souza");
+        var arquivo = PlanilhaBruta("SPE HOPE", 9999, new Linha("TI", "ANA SOUZA", 10m));
+
+        var previa = await service.PreviaAsync(arquivo, 2026, 11);
+
+        Assert.Contains(previa.Avisos, a => a.Contains("não bate com o total do rodapé"));
+    }
+
+    [Fact]
+    public async Task PreviaAsync_FormatoBrutoDeOutraEmpresaEhIgnorado()
+    {
+        var (service, context) = CriarService();
+        CriarUsuario(context, "Ana Souza");
+        var arquivo = PlanilhaBruta("ISEC", 1000, new Linha("TI", "ANA SOUZA", 10m));
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.PreviaAsync(arquivo, 2026, 11));
+
+        Assert.Contains("aba \"HOPE\"", ex.Message);
+    }
 }

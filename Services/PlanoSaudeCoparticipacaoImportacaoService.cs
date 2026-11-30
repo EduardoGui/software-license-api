@@ -141,7 +141,7 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
             throw new BusinessRuleException("Mês deve estar entre 1 e 12.");
         }
 
-        var (pessoas, competencias, linhasIgnoradas, abasIgnoradas) = LerArquivo(arquivo);
+        var (pessoas, competencias, linhasIgnoradas, abasIgnoradas, avisosArquivo) = LerArquivo(arquivo);
         if (pessoas.Count == 0)
         {
             throw new BusinessRuleException(
@@ -300,6 +300,8 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
             previa.Avisos.Add($"Só a aba \"HOPE\" é importada; ignoradas: {string.Join(", ", abasIgnoradas)}.");
         }
 
+        previa.Avisos.AddRange(avisosArquivo);
+
         if (competencias.Count > 0)
         {
             var texto = string.Join(", ", competencias.OrderBy(c => c).Select(c => $"{c.Mes:00}/{c.Ano}"));
@@ -349,12 +351,83 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
 
     // --- leitura do xlsx ---
 
-    private static (List<PessoaArquivo> Pessoas, HashSet<(int Ano, int Mes)> Competencias, int LinhasIgnoradas, List<string> AbasIgnoradas) LerArquivo(Stream arquivo)
+    // Texto da 2ª coluna da linha de abertura do arquivo bruto da operadora ("1;AMILCOPART;AAAAMM;...;VALOR COPART").
+    private const string IdentificadorFormatoBruto = "AMILCOPART";
+
+    // Arquivo bruto: linha de abertura (tipo 1), detalhes (tipo 2) e rodapé (tipo 3: nº de registros e total em centavos).
+    // Detalhe: col. 5 = parentesco (TI/DE), 8 = nome, 9 = valor, 14 = competência (AAAAMM). A col. 6 é o MO da pessoa e a 7 o do titular
+    // (não usados: o titular casa pelo nome, como no outro formato).
+    private static void LerFormatoBruto(
+        IXLWorksheet aba, int linhaAbertura, Action<string, string, decimal, string> acumular, List<string> avisosArquivo)
+    {
+        decimal somaDetalhes = 0;
+        decimal? totalRodape = null;
+
+        foreach (var linha in aba.RowsUsed().Where(r => r.RowNumber() > linhaAbertura))
+        {
+            var tipo = linha.Cell(1).GetString().Trim();
+            if (tipo == "2")
+            {
+                var valor = PlanoSaudeImportacaoService.Numero(linha.Cell(9));
+                somaDetalhes += valor;
+                acumular(linha.Cell(5).GetString(), linha.Cell(8).GetString(), valor, linha.Cell(14).GetString());
+            }
+            else if (tipo == "3")
+            {
+                totalRodape = PlanoSaudeImportacaoService.Numero(linha.Cell(3)) / 100m; // o rodapé traz o total em centavos.
+            }
+        }
+
+        avisosArquivo.Add($"Arquivo no formato bruto da operadora (aba \"{aba.Name.Trim()}\"): lido direto, sem conversão.");
+
+        if (totalRodape is not null && PlanoSaudeImportacaoService.Arredondar(somaDetalhes) != PlanoSaudeImportacaoService.Arredondar(totalRodape.Value))
+        {
+            avisosArquivo.Add(
+                $"A soma das linhas ({somaDetalhes.ToString("N2", PtBr)}) não bate com o total do rodapé do arquivo ({totalRodape.Value.ToString("N2", PtBr)}). Confira o arquivo.");
+        }
+    }
+
+    private static (List<PessoaArquivo> Pessoas, HashSet<(int Ano, int Mes)> Competencias, int LinhasIgnoradas, List<string> AbasIgnoradas, List<string> AvisosArquivo) LerArquivo(Stream arquivo)
     {
         var abasIgnoradas = new List<string>();
+        var avisosArquivo = new List<string>();
         var pessoas = new Dictionary<string, PessoaArquivo>();
         var competencias = new HashSet<(int Ano, int Mes)>();
         var ignoradas = 0;
+
+        // Uma linha de procedimento (qualquer um dos dois formatos): soma na pessoa e anota a competência.
+        void Acumular(string parentescoBruto, string nomeBruto, decimal valor, string competenciaBruta)
+        {
+            var parentesco = PlanoSaudeImportacaoService.Normalizar(parentescoBruto);
+            var nome = PlanoSaudeImportacaoService.Normalizar(nomeBruto);
+
+            if (nome.Length == 0 && parentesco.Length == 0 && valor == 0)
+            {
+                return; // linha em branco.
+            }
+
+            if ((parentesco != "TI" && parentesco != "DE") || nome.Length == 0 || valor == 0)
+            {
+                ignoradas++;
+                return;
+            }
+
+            var titular = parentesco == "TI";
+            var chave = (titular ? "T:" : "D:") + nome;
+            if (!pessoas.TryGetValue(chave, out var pessoa))
+            {
+                pessoa = new PessoaArquivo { Nome = TituloNome(nome), Titular = titular };
+                pessoas[chave] = pessoa;
+            }
+
+            pessoa.Coparticipacao += valor;
+
+            var texto = new string(competenciaBruta.Where(char.IsDigit).ToArray());
+            if (texto.Length == 6 && int.TryParse(texto[..4], out var a) && int.TryParse(texto[4..], out var m) && m is >= 1 and <= 12)
+            {
+                competencias.Add((a, m));
+            }
+        }
 
         XLWorkbook workbook;
         try
@@ -370,6 +443,22 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
         {
             foreach (var aba in workbook.Worksheets)
             {
+                var cabecalho = aba.FirstRowUsed();
+
+                // Formato bruto da operadora (AMILCOPART): sem cabeçalho de colunas, posições fixas. Só a aba da HOPE interessa
+                // (o nome da aba traz "HOPE", ex.: "SPE HOPE"); abas de outras empresas são ignoradas, como no outro formato.
+                if (cabecalho is not null && PlanoSaudeImportacaoService.Normalizar(cabecalho.Cell(2).GetString()) == IdentificadorFormatoBruto)
+                {
+                    if (!PlanoSaudeImportacaoService.Normalizar(aba.Name).Contains(AbaImportada))
+                    {
+                        abasIgnoradas.Add(aba.Name.Trim());
+                        continue;
+                    }
+
+                    LerFormatoBruto(aba, cabecalho.RowNumber(), Acumular, avisosArquivo);
+                    continue;
+                }
+
                 // Só a aba da HOPE interessa: as demais abas do arquivo (SPE, SPE 2, ISEC...) são de outras empresas do contrato da operadora.
                 if (PlanoSaudeImportacaoService.Normalizar(aba.Name) != AbaImportada)
                 {
@@ -377,7 +466,6 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
                     continue;
                 }
 
-                var cabecalho = aba.FirstRowUsed();
                 if (cabecalho is null)
                 {
                     continue;
@@ -414,44 +502,16 @@ public class PlanoSaudeCoparticipacaoImportacaoService : IPlanoSaudeCoparticipac
 
                 foreach (var linha in aba.RowsUsed().Where(r => r.RowNumber() > cabecalho.RowNumber()))
                 {
-                    var parentesco = PlanoSaudeImportacaoService.Normalizar(linha.Cell(colParentesco).GetString());
-                    var nome = PlanoSaudeImportacaoService.Normalizar(linha.Cell(colNome).GetString());
-                    var valor = PlanoSaudeImportacaoService.Numero(linha.Cell(colValor));
-
-                    if (nome.Length == 0 && parentesco.Length == 0 && valor == 0)
-                    {
-                        continue; // linha em branco.
-                    }
-
-                    if ((parentesco != "TI" && parentesco != "DE") || nome.Length == 0 || valor == 0)
-                    {
-                        ignoradas++;
-                        continue;
-                    }
-
-                    var titular = parentesco == "TI";
-                    var chave = (titular ? "T:" : "D:") + nome;
-                    if (!pessoas.TryGetValue(chave, out var pessoa))
-                    {
-                        pessoa = new PessoaArquivo { Nome = TituloNome(nome), Titular = titular };
-                        pessoas[chave] = pessoa;
-                    }
-
-                    pessoa.Coparticipacao += valor;
-
-                    if (colCompetencia > 0)
-                    {
-                        var texto = new string(linha.Cell(colCompetencia).GetString().Where(char.IsDigit).ToArray());
-                        if (texto.Length == 6 && int.TryParse(texto[..4], out var a) && int.TryParse(texto[4..], out var m) && m is >= 1 and <= 12)
-                        {
-                            competencias.Add((a, m));
-                        }
-                    }
+                    Acumular(
+                        linha.Cell(colParentesco).GetString(),
+                        linha.Cell(colNome).GetString(),
+                        PlanoSaudeImportacaoService.Numero(linha.Cell(colValor)),
+                        colCompetencia > 0 ? linha.Cell(colCompetencia).GetString() : string.Empty);
                 }
             }
         }
 
-        return (pessoas.Values.ToList(), competencias, ignoradas, abasIgnoradas);
+        return (pessoas.Values.ToList(), competencias, ignoradas, abasIgnoradas, avisosArquivo);
     }
 
     private static string TituloNome(string nomeNormalizado)
