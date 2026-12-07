@@ -184,4 +184,97 @@ public class UnidadeOrcamentariaServiceTests
         Assert.Equal(1, usadas[1].Usos);
         Assert.Empty(await service.ListarUsadasPorFornecedorAsync(9999));
     }
+
+    [Fact]
+    public async Task ListarHistoricoDescricoesAsync_DeveAgruparMesmaDescricaoEUaEIgnorarUaInativa()
+    {
+        var (service, context) = CriarService();
+        var setor = CriarSetor(context);
+        var uaTi = new UnidadeOrcamentaria { SetorId = setor.Id, Codigo = "HP.TI.2002", Descricao = "SOFTWARES", Ativa = true, DataCriacao = Agora.UtcDateTime, DataAtualizacao = Agora.UtcDateTime };
+        var uaInativa = new UnidadeOrcamentaria { SetorId = setor.Id, Codigo = "HP.X.1", Descricao = "X", Ativa = false, DataCriacao = Agora.UtcDateTime, DataAtualizacao = Agora.UtcDateTime };
+        var fornecedor = new Fornecedor { Nome = "Docusign", DataCriacao = Agora.UtcDateTime, DataAtualizacao = Agora.UtcDateTime };
+        context.UnidadesOrcamentarias.AddRange(uaTi, uaInativa);
+        context.Fornecedores.Add(fornecedor);
+        context.SaveChanges();
+
+        DespesaAvulsa Despesa(string descricao) => new()
+        {
+            FornecedorId = fornecedor.Id, Categoria = "Outros", Descricao = descricao, Valor = 10m, DataCriacao = Agora.UtcDateTime, DataAtualizacao = Agora.UtcDateTime,
+        };
+        var d1 = Despesa("Licença assinatura digital");
+        var d2 = Despesa("  licenca ASSINATURA digital ");
+        var d3 = Despesa("Despesa em UA inativa");
+        context.DespesasAvulsas.AddRange(d1, d2, d3);
+        context.SaveChanges();
+        DespesaAvulsaRateioUa Rateio(DespesaAvulsa d, UnidadeOrcamentaria ua, int diasAtras) => new()
+        {
+            DespesaAvulsaId = d.Id, UnidadeOrcamentariaId = ua.Id, Valor = 10m, DataCriacao = Agora.UtcDateTime.AddDays(-diasAtras),
+        };
+        context.DespesaAvulsaRateiosUa.AddRange(Rateio(d1, uaTi, 5), Rateio(d2, uaTi, 1), Rateio(d3, uaInativa, 1));
+        context.SaveChanges();
+
+        var historico = await service.ListarHistoricoDescricoesAsync();
+
+        var linha = Assert.Single(historico);
+        Assert.Equal("HP.TI.2002", linha.Codigo);
+        Assert.Equal(2, linha.Usos);
+        Assert.Equal("licenca ASSINATURA digital", linha.Descricao);
+        Assert.Equal("DespesaAvulsa", linha.Origem);
+        Assert.Equal("Docusign", linha.FornecedorNome);
+    }
+
+    [Fact]
+    public async Task CreateAsync_DeveGravarTipoEUauNormalizandoLinhasESepararGerenciaESetor()
+    {
+        var (service, context) = CriarService();
+        var setor = CriarSetor(context, "GERÊNCIA DE OPEX - OPEX");
+        var dto = CriarDtoValido(setor.Id);
+        dto.Tipo = " indireto ";
+        dto.InsumoUau = "P6717 (direção)\r\n\r\nP7063 (direção engenharia)\r\n";
+        dto.ObraUau = "4158r - RH";
+
+        var unidade = await service.CreateAsync(dto);
+
+        Assert.Equal("INDIRETO", unidade.Tipo);
+        Assert.Equal("P6717 (direção)\nP7063 (direção engenharia)", unidade.InsumoUau);
+        Assert.Equal("4158r - RH", unidade.ObraUau);
+        Assert.Equal("GERÊNCIA DE OPEX", unidade.Gerencia);
+        Assert.Equal("OPEX", unidade.Setor);
+    }
+
+    [Fact]
+    public async Task CreateAsync_DeveRejeitarTipoInvalido()
+    {
+        var (service, context) = CriarService();
+        var setor = CriarSetor(context);
+        var dto = CriarDtoValido(setor.Id);
+        dto.Tipo = "OUTRO";
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateAsync(dto));
+    }
+
+    [Fact]
+    public async Task GetAllAsync_DeveFiltrarPorTipoEPorInsumoOuObraUau()
+    {
+        var (service, context) = CriarService();
+        var setor = CriarSetor(context, "DIREÇÃO DO CONTRATO");
+        var a = CriarDtoValido(setor.Id, "HP.DC.2001");
+        a.Tipo = "INDIRETO";
+        a.InsumoUau = "P6717";
+        var b = CriarDtoValido(setor.Id, "HP.DC.2002");
+        b.Tipo = "INSTITUCIONAL";
+        b.ObraUau = "4164j - JURÍDICO";
+        await service.CreateAsync(a);
+        await service.CreateAsync(b);
+
+        var institucionais = await service.GetAllAsync(new UnidadeOrcamentariaFiltroDto { Tipo = "INSTITUCIONAL" });
+        var porInsumo = await service.GetAllAsync(new UnidadeOrcamentariaFiltroDto { Uau = "p6717" });
+        var porObra = await service.GetAllAsync(new UnidadeOrcamentariaFiltroDto { Uau = "4164J" });
+
+        Assert.Equal(["HP.DC.2002"], institucionais.Select(u => u.Codigo));
+        Assert.Equal(["HP.DC.2001"], porInsumo.Select(u => u.Codigo));
+        Assert.Equal(["HP.DC.2002"], porObra.Select(u => u.Codigo));
+        Assert.Equal("DIREÇÃO DO CONTRATO", institucionais[0].Gerencia);
+        Assert.Equal("DIREÇÃO DO CONTRATO", institucionais[0].Setor);
+    }
 }

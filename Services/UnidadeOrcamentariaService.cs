@@ -52,6 +52,17 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
             unidades = unidades.Where(u => Corresponde(u.Apropriacao, filtro.Apropriacao)).ToList();
         }
 
+        if (!string.IsNullOrWhiteSpace(filtro.Tipo))
+        {
+            var tipo = Normalizar(filtro.Tipo.Trim());
+            unidades = unidades.Where(u => u.Tipo is not null && Normalizar(u.Tipo) == tipo).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(filtro.Uau))
+        {
+            unidades = unidades.Where(u => Corresponde(u.InsumoUau, filtro.Uau) || Corresponde(u.ObraUau, filtro.Uau)).ToList();
+        }
+
         return unidades.Select(ParaDto).ToList();
     }
 
@@ -134,6 +145,70 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
             .ToList();
     }
 
+    // Descrições já lançadas (item de BM, item de OC e despesa avulsa) com a UA escolhida para cada uma. Alimenta a
+    // busca inteligente de UA no front: lançamentos parecidos com o que o usuário descreveu apontam para a UA provável.
+    // Só UAs ativas; lançamentos com a mesma descrição e UA viram uma linha com a contagem de usos.
+    public async Task<List<UnidadeOrcamentariaHistoricoDto>> ListarHistoricoDescricoesAsync()
+    {
+        var linhas = new List<(int UaId, string Codigo, string Descricao, string Origem, string? Fornecedor, DateTime Data)>();
+
+        linhas.AddRange((await _context.MedicaoBmItemRateiosUa
+                .Where(r => r.UnidadeOrcamentaria.Ativa)
+                .Select(r => new
+                {
+                    r.UnidadeOrcamentariaId,
+                    r.UnidadeOrcamentaria.Codigo,
+                    Descricao = r.MedicaoBmItem.DescricaoNoMomento,
+                    Fornecedor = r.MedicaoBmItem.MedicaoBm.Contrato.Fornecedor.Nome,
+                    r.DataCriacao,
+                }).ToListAsync())
+            .Select(x => (x.UnidadeOrcamentariaId, x.Codigo, x.Descricao, "Medicao", (string?)x.Fornecedor, x.DataCriacao)));
+
+        linhas.AddRange((await _context.OrdemCompraItemRateiosUa
+                .Where(r => r.UnidadeOrcamentaria.Ativa)
+                .Select(r => new
+                {
+                    r.UnidadeOrcamentariaId,
+                    r.UnidadeOrcamentaria.Codigo,
+                    r.OrdemCompraItem.Descricao,
+                    Fornecedor = r.OrdemCompraItem.OrdemCompra.Fornecedor.Nome,
+                    r.DataCriacao,
+                }).ToListAsync())
+            .Select(x => (x.UnidadeOrcamentariaId, x.Codigo, x.Descricao, "OrdemCompra", (string?)x.Fornecedor, x.DataCriacao)));
+
+        linhas.AddRange((await _context.DespesaAvulsaRateiosUa
+                .Where(r => r.UnidadeOrcamentaria.Ativa)
+                .Select(r => new
+                {
+                    r.UnidadeOrcamentariaId,
+                    r.UnidadeOrcamentaria.Codigo,
+                    r.DespesaAvulsa.Descricao,
+                    Fornecedor = r.DespesaAvulsa.Fornecedor.Nome,
+                    r.DataCriacao,
+                }).ToListAsync())
+            .Select(x => (x.UnidadeOrcamentariaId, x.Codigo, x.Descricao, "DespesaAvulsa", (string?)x.Fornecedor, x.DataCriacao)));
+
+        return linhas
+            .Where(l => !string.IsNullOrWhiteSpace(l.Descricao))
+            .GroupBy(l => (l.UaId, Chave: Normalizar(l.Descricao.Trim())))
+            .Select(g =>
+            {
+                var maisRecente = g.OrderByDescending(x => x.Data).First();
+                return new UnidadeOrcamentariaHistoricoDto
+                {
+                    UnidadeOrcamentariaId = g.Key.UaId,
+                    Codigo = maisRecente.Codigo,
+                    Descricao = maisRecente.Descricao.Trim(),
+                    Origem = maisRecente.Origem,
+                    FornecedorNome = maisRecente.Fornecedor,
+                    Usos = g.Count(),
+                    UltimoUso = maisRecente.Data,
+                };
+            })
+            .OrderByDescending(h => h.UltimoUso)
+            .ToList();
+    }
+
     public async Task<UnidadeOrcamentariaDto> GetByIdAsync(int id)
     {
         var unidade = await BuscarOuFalhar(id);
@@ -144,6 +219,7 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
     {
         await ValidarSetorExiste(dto.SetorId);
         await ValidarCodigoUnico(dto.Codigo, unidadeIdAtual: null);
+        var tipo = NormalizarTipo(dto.Tipo);
 
         var agora = _timeProvider.GetUtcNow().UtcDateTime;
         var unidade = new UnidadeOrcamentaria
@@ -152,6 +228,9 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
             Codigo = dto.Codigo.Trim(),
             Descricao = dto.Descricao.Trim(),
             Apropriacao = string.IsNullOrWhiteSpace(dto.Apropriacao) ? null : dto.Apropriacao.Trim(),
+            Tipo = tipo,
+            InsumoUau = NormalizarLinhas(dto.InsumoUau),
+            ObraUau = NormalizarLinhas(dto.ObraUau),
             Ativa = dto.Ativa,
             DataCriacao = agora,
             DataAtualizacao = agora,
@@ -171,11 +250,15 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
 
         await ValidarSetorExiste(dto.SetorId);
         await ValidarCodigoUnico(dto.Codigo, unidadeIdAtual: id);
+        var tipo = NormalizarTipo(dto.Tipo);
 
         unidade.SetorId = dto.SetorId;
         unidade.Codigo = dto.Codigo.Trim();
         unidade.Descricao = dto.Descricao.Trim();
         unidade.Apropriacao = string.IsNullOrWhiteSpace(dto.Apropriacao) ? null : dto.Apropriacao.Trim();
+        unidade.Tipo = tipo;
+        unidade.InsumoUau = NormalizarLinhas(dto.InsumoUau);
+        unidade.ObraUau = NormalizarLinhas(dto.ObraUau);
         unidade.Ativa = dto.Ativa;
         unidade.DataAtualizacao = _timeProvider.GetUtcNow().UtcDateTime;
 
@@ -220,16 +303,64 @@ public class UnidadeOrcamentariaService : IUnidadeOrcamentariaService
         }
     }
 
-    private static UnidadeOrcamentariaDto ParaDto(UnidadeOrcamentaria u) => new()
+    private static readonly string[] TiposValidos = ["INDIRETO", "INSTITUCIONAL"];
+
+    private static string? NormalizarTipo(string? tipo)
     {
-        Id = u.Id,
-        SetorId = u.SetorId,
-        SetorNome = u.Setor.Nome,
-        Codigo = u.Codigo,
-        Descricao = u.Descricao,
-        Apropriacao = u.Apropriacao,
-        Ativa = u.Ativa,
-        DataCriacao = u.DataCriacao,
-        DataAtualizacao = u.DataAtualizacao,
-    };
+        if (string.IsNullOrWhiteSpace(tipo))
+        {
+            return null;
+        }
+
+        var valor = tipo.Trim().ToUpperInvariant();
+        if (!TiposValidos.Contains(valor))
+        {
+            throw new BusinessRuleException("Tipo inválido. Use INDIRETO ou INSTITUCIONAL.");
+        }
+
+        return valor;
+    }
+
+    // Um código por linha: tira espaços, linhas vazias e converte quebra de linha do Windows (vinda de planilha).
+    private static string? NormalizarLinhas(string? texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            return null;
+        }
+
+        var linhas = texto.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return linhas.Length == 0 ? null : string.Join('\n', linhas);
+    }
+
+    // "GERÊNCIA DE ENGENHARIA - ENGENHARIA" -> ("GERÊNCIA DE ENGENHARIA", "ENGENHARIA"); sem " - ", Gerência = Setor.
+    private static (string Gerencia, string Setor) SepararSetor(string setorNome)
+    {
+        var indice = setorNome.IndexOf(" - ", StringComparison.Ordinal);
+        return indice < 0
+            ? (setorNome, setorNome)
+            : (setorNome[..indice].Trim(), setorNome[(indice + 3)..].Trim());
+    }
+
+    private static UnidadeOrcamentariaDto ParaDto(UnidadeOrcamentaria u)
+    {
+        var (gerencia, setor) = SepararSetor(u.Setor.Nome);
+        return new()
+        {
+            Id = u.Id,
+            SetorId = u.SetorId,
+            SetorNome = u.Setor.Nome,
+            Gerencia = gerencia,
+            Setor = setor,
+            Tipo = u.Tipo,
+            InsumoUau = u.InsumoUau,
+            ObraUau = u.ObraUau,
+            Codigo = u.Codigo,
+            Descricao = u.Descricao,
+            Apropriacao = u.Apropriacao,
+            Ativa = u.Ativa,
+            DataCriacao = u.DataCriacao,
+            DataAtualizacao = u.DataAtualizacao,
+        };
+    }
 }

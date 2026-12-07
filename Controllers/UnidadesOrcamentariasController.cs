@@ -31,6 +31,14 @@ public class UnidadesOrcamentariasController : ControllerBase
         return Ok(unidades);
     }
 
+    // Base da busca inteligente de UA: descrições já lançadas e a UA escolhida para cada uma.
+    [HttpGet("historico-descricoes")]
+    public async Task<ActionResult<List<UnidadeOrcamentariaHistoricoDto>>> HistoricoDescricoes()
+    {
+        var historico = await _unidadeOrcamentariaService.ListarHistoricoDescricoesAsync();
+        return Ok(historico);
+    }
+
     [HttpGet("{id:int}")]
     public async Task<ActionResult<UnidadeOrcamentariaDto>> GetById(int id)
     {

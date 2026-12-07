@@ -17,5 +17,16 @@ public class UpdateUnidadeOrcamentariaDto
 
     public string? Apropriacao { get; set; }
 
+    // INDIRETO ou INSTITUCIONAL.
+    [MaxLength(30)]
+    public string? Tipo { get; set; }
+
+    // Códigos do UAU, um por linha.
+    [MaxLength(500)]
+    public string? InsumoUau { get; set; }
+
+    [MaxLength(300)]
+    public string? ObraUau { get; set; }
+
     public bool Ativa { get; set; }
 }

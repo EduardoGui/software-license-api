@@ -9,4 +9,5 @@ public interface IUnidadeOrcamentariaService
     Task<UnidadeOrcamentariaDto> CreateAsync(CreateUnidadeOrcamentariaDto dto);
     Task<UnidadeOrcamentariaDto> UpdateAsync(int id, UpdateUnidadeOrcamentariaDto dto);
     Task<List<UnidadeOrcamentariaUsadaDto>> ListarUsadasPorFornecedorAsync(int fornecedorId);
+    Task<List<UnidadeOrcamentariaHistoricoDto>> ListarHistoricoDescricoesAsync();
 }

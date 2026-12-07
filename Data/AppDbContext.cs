@@ -131,6 +131,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.Property(u => u.Codigo).IsRequired().HasMaxLength(30);
             entity.Property(u => u.Descricao).IsRequired().HasMaxLength(200);
+            entity.Property(u => u.Tipo).HasMaxLength(30);
+            entity.Property(u => u.InsumoUau).HasMaxLength(500);
+            entity.Property(u => u.ObraUau).HasMaxLength(300);
             entity.HasIndex(u => u.Codigo).IsUnique();
             entity.HasOne(u => u.Setor).WithMany().HasForeignKey(u => u.SetorId).OnDelete(DeleteBehavior.Restrict);
         });
