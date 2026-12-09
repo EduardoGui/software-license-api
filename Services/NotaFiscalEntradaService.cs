@@ -219,6 +219,12 @@ public class NotaFiscalEntradaService : INotaFiscalEntradaService
             }
         }
 
+        // Patrimônio precisa de valor para controle contábil; nota sem valor (doação/remessa) informa 0 de propósito.
+        if (dto.ValorUnitario is null)
+        {
+            throw new BusinessRuleException("Valor unitário é obrigatório para itens de patrimônio (informe 0 se a nota não traz valor).");
+        }
+
         await ValidarRateioDoItemAsync(dto);
 
         var agora = _timeProvider.GetUtcNow().UtcDateTime;
@@ -292,6 +298,33 @@ public class NotaFiscalEntradaService : INotaFiscalEntradaService
             .FirstAsync(i => i.Id == itemId);
 
         return ParaItemDto(atualizado);
+    }
+
+    // Só itens de patrimônio: o valor é apenas informativo/contábil e não é copiado para as unidades.
+    // Em equipamentos locados o valor vira ValorMensal de cada unidade, e mexer nele aqui poderia sobrescrever ajustes feitos por unidade.
+    public async Task<NotaFiscalItemDto> DefinirValorUnitarioAsync(int notaFiscalEntradaId, int itemId, DefinirValorUnitarioDto dto)
+    {
+        await BuscarNotaOuFalhar(notaFiscalEntradaId);
+
+        var item = await _context.NotasFiscaisItens
+            .Include(i => i.TipoEquipamento)
+            .Include(i => i.TipoPatrimonio)
+            .Include(i => i.Local)
+            .Include(i => i.RateiosUa).ThenInclude(r => r.UnidadeOrcamentaria)
+            .FirstOrDefaultAsync(i => i.Id == itemId && i.NotaFiscalEntradaId == notaFiscalEntradaId)
+            ?? throw new BusinessRuleException($"Item {itemId} não pertence a esta nota fiscal.");
+
+        if (item.Destino != NotaFiscalItemDestino.Patrimonio)
+        {
+            throw new BusinessRuleException("O valor unitário só pode ser alterado em itens de patrimônio.");
+        }
+
+        item.ValorUnitario = dto.ValorUnitario;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Valor unitário do item {NotaFiscalItemId} da nota fiscal {NotaFiscalEntradaId} definido", itemId, notaFiscalEntradaId);
+
+        return ParaItemDto(item);
     }
 
     // A UA é opcional ao adicionar o item (pode ser definida depois); se informada, precisa fechar com a

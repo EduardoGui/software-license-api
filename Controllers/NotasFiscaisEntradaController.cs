@@ -52,6 +52,13 @@ public class NotasFiscaisEntradaController : ControllerBase
         return Ok(item);
     }
 
+    [HttpPut("{id:int}/itens/{itemId:int}/valor-unitario")]
+    public async Task<ActionResult<NotaFiscalItemDto>> DefinirValorUnitario(int id, int itemId, DefinirValorUnitarioDto dto)
+    {
+        var item = await _notaFiscalEntradaService.DefinirValorUnitarioAsync(id, itemId, dto);
+        return Ok(item);
+    }
+
     [HttpGet("{id:int}/anexos")]
     public async Task<ActionResult<List<AnexoDto>>> ListarAnexos(int id)
     {

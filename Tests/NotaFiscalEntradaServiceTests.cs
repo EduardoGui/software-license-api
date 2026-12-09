@@ -179,6 +179,7 @@ public class NotaFiscalEntradaServiceTests
             Destino = NotaFiscalItemDestino.Patrimonio,
             TipoPatrimonioId = tipo.Id,
             Quantidade = 4,
+            ValorUnitario = 100m,
             RateioUa = Rateio(context, 4),
         });
 
@@ -202,6 +203,7 @@ public class NotaFiscalEntradaServiceTests
             TipoPatrimonioId = tipo.Id,
             LocalId = local.Id,
             Quantidade = 2,
+            ValorUnitario = 100m,
             RateioUa = Rateio(context, 2),
         });
 
@@ -218,6 +220,43 @@ public class NotaFiscalEntradaServiceTests
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             service.AdicionarItemAsync(nota.Id, new CreateNotaFiscalItemDto { Destino = NotaFiscalItemDestino.Patrimonio, Quantidade = 1, RateioUa = Rateio(context, 1) }));
+    }
+
+    [Fact]
+    public async Task AdicionarItemAsync_ComDestinoPatrimonio_DeveExigirValorUnitarioMasAceitarZero()
+    {
+        var (service, context) = CriarService();
+        var nota = await service.CreateAsync(new CreateNotaFiscalEntradaDto { Numero = "NF-015", DataEntrada = Hoje });
+        var tipo = CriarTipoPatrimonio(context);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.AdicionarItemAsync(nota.Id, new CreateNotaFiscalItemDto { Destino = NotaFiscalItemDestino.Patrimonio, TipoPatrimonioId = tipo.Id, Quantidade = 1, RateioUa = Rateio(context, 1) }));
+        Assert.Empty(await context.PatrimonioItens.ToListAsync());
+
+        var item = await service.AdicionarItemAsync(nota.Id, new CreateNotaFiscalItemDto { Destino = NotaFiscalItemDestino.Patrimonio, TipoPatrimonioId = tipo.Id, Quantidade = 1, ValorUnitario = 0m, RateioUa = Rateio(context, 1) });
+        Assert.Equal(0m, item.ValorUnitario);
+    }
+
+    [Fact]
+    public async Task DefinirValorUnitarioAsync_DeveAtualizarSoItemDePatrimonio()
+    {
+        var (service, context) = CriarService();
+        var nota = await service.CreateAsync(new CreateNotaFiscalEntradaDto { Numero = "NF-VU-1", DataEntrada = Hoje });
+        var tipoPat = CriarTipoPatrimonio(context);
+        var tipoEq = CriarTipo(context);
+        var pat = new NotaFiscalItem { NotaFiscalEntradaId = nota.Id, Destino = NotaFiscalItemDestino.Patrimonio, TipoPatrimonioId = tipoPat.Id, Quantidade = 2, Origem = EquipamentoOrigem.Comprado, DataCriacao = Agora.UtcDateTime };
+        var eq = new NotaFiscalItem { NotaFiscalEntradaId = nota.Id, Destino = NotaFiscalItemDestino.Equipamento, TipoEquipamentoId = tipoEq.Id, Quantidade = 1, Origem = EquipamentoOrigem.Comprado, DataCriacao = Agora.UtcDateTime };
+        context.NotasFiscaisItens.AddRange(pat, eq);
+        await context.SaveChangesAsync();
+
+        var atualizado = await service.DefinirValorUnitarioAsync(nota.Id, pat.Id, new DefinirValorUnitarioDto { ValorUnitario = 1234.56m });
+
+        Assert.Equal(1234.56m, atualizado.ValorUnitario);
+        Assert.Equal(1234.56m, (await context.NotasFiscaisItens.FindAsync(pat.Id))!.ValorUnitario);
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.DefinirValorUnitarioAsync(nota.Id, eq.Id, new DefinirValorUnitarioDto { ValorUnitario = 10m }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.DefinirValorUnitarioAsync(nota.Id, 9999, new DefinirValorUnitarioDto { ValorUnitario = 10m }));
     }
 
     [Fact]
