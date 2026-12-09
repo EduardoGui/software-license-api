@@ -9,6 +9,7 @@ public class PatrimonioItemDto
     public int TipoPatrimonioId { get; set; }
     public string TipoPatrimonioNome { get; set; } = string.Empty;
     public string? Descricao { get; set; }
+    public decimal? ValorUnitario { get; set; }
     public string? NumeroPatrimonio { get; set; }
     public int? LocalId { get; set; }
     public string? LocalNome { get; set; }

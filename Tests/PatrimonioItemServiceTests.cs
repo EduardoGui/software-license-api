@@ -41,7 +41,7 @@ public class PatrimonioItemServiceTests
         return local;
     }
 
-    private static PatrimonioItem CriarItem(AppDbContext context, TipoPatrimonio tipo, Local? local = null)
+    private static PatrimonioItem CriarItem(AppDbContext context, TipoPatrimonio tipo, Local? local = null, decimal? valorUnitario = null)
     {
         var nota = new NotaFiscalEntrada
         {
@@ -60,6 +60,7 @@ public class PatrimonioItemServiceTests
             TipoPatrimonioId = tipo.Id,
             LocalId = local?.Id,
             Quantidade = 1,
+            ValorUnitario = valorUnitario,
             Origem = EquipamentoOrigem.Comprado,
             DataCriacao = Agora.UtcDateTime,
         };
@@ -163,6 +164,26 @@ public class PatrimonioItemServiceTests
         var arquivo = service.GerarExcel(itens);
 
         Assert.NotEmpty(arquivo);
+    }
+
+    [Fact]
+    public async Task GerarExcel_DeveIncluirValorUnitarioDoItemDaNota()
+    {
+        var (service, context) = CriarService();
+        var tipo = CriarTipo(context);
+        CriarItem(context, tipo, valorUnitario: 1234.56m);
+        CriarItem(context, tipo);
+        var itens = await service.GetAllAsync(new PatrimonioItemFiltroDto());
+
+        Assert.Equal(1234.56m, itens.Single(i => i.ValorUnitario is not null).ValorUnitario);
+
+        using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(service.GerarExcel(itens)));
+        var planilha = workbook.Worksheet("Patrimonio");
+        Assert.Equal("Valor Unitário (R$)", planilha.Cell(1, 6).GetString());
+        Assert.Equal("Status", planilha.Cell(1, 7).GetString());
+        var valores = new[] { planilha.Cell(2, 6), planilha.Cell(3, 6) };
+        Assert.Contains(valores, c => !c.IsEmpty() && c.GetValue<decimal>() == 1234.56m);
+        Assert.Contains(valores, c => c.IsEmpty());
     }
 
     [Fact]

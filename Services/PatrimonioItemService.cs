@@ -58,7 +58,7 @@ public class PatrimonioItemService : IPatrimonioItemService
         using var workbook = new XLWorkbook();
         var planilha = workbook.Worksheets.Add("Patrimonio");
 
-        string[] cabecalhos = ["Tipo", "Descrição", "Nº Patrimônio", "Local", "Nota Fiscal", "Status"];
+        string[] cabecalhos = ["Tipo", "Descrição", "Nº Patrimônio", "Local", "Nota Fiscal", "Valor Unitário (R$)", "Status"];
         for (var coluna = 0; coluna < cabecalhos.Length; coluna++)
         {
             planilha.Cell(1, coluna + 1).Value = cabecalhos[coluna];
@@ -73,7 +73,12 @@ public class PatrimonioItemService : IPatrimonioItemService
             planilha.Cell(linha, 3).Value = item.NumeroPatrimonio ?? "-";
             planilha.Cell(linha, 4).Value = item.LocalNome ?? "-";
             planilha.Cell(linha, 5).Value = item.NumeroNotaFiscal ?? "-";
-            planilha.Cell(linha, 6).Value = item.Status;
+            if (item.ValorUnitario is not null)
+            {
+                planilha.Cell(linha, 6).Value = item.ValorUnitario.Value;
+            }
+            planilha.Cell(linha, 6).Style.NumberFormat.Format = "#,##0.00";
+            planilha.Cell(linha, 7).Value = item.Status;
             linha++;
         }
 
@@ -226,6 +231,7 @@ public class PatrimonioItemService : IPatrimonioItemService
         TipoPatrimonioId = p.TipoPatrimonioId,
         TipoPatrimonioNome = p.TipoPatrimonio.Nome,
         Descricao = p.Descricao,
+        ValorUnitario = p.NotaFiscalItem.ValorUnitario,
         NumeroPatrimonio = p.NumeroPatrimonio,
         LocalId = p.LocalId,
         LocalNome = p.Local?.Nome,
