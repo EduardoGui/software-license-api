@@ -94,7 +94,7 @@ public class ContratoService : IContratoService
             ContatoAprovacaoEmail = contrato.ContatoAprovacaoEmail,
             DataCriacao = contrato.DataCriacao,
             DataAtualizacao = contrato.DataAtualizacao,
-            Itens = contrato.Itens.Select(ParaItemDto).ToList(),
+            Itens = contrato.Itens.OrderBy(i => i.Id).Select(ParaItemDto).ToList(),
             MedicaoConfig = medicaoConfig is null ? null : ParaMedicaoConfigDto(medicaoConfig),
             FaturamentoConfig = faturamentoConfig is null ? null : ParaFaturamentoConfigDto(faturamentoConfig),
         };
@@ -641,7 +641,7 @@ public class ContratoService : IContratoService
 
         var itensSnapshot = new List<MedicaoBmItem>();
 
-        foreach (var item in contrato.Itens)
+        foreach (var item in contrato.Itens.OrderBy(i => i.Id))
         {
             var quantidadeAtual = item.QuantidadeContratada + deltasPorContratoItem.GetValueOrDefault(item.Id, 0m);
             var jaMedido = JaMedido(item.Id, null);
@@ -1110,7 +1110,7 @@ public class ContratoService : IContratoService
 
         var resultado = new List<ContratoSaldoItemDto>();
 
-        foreach (var item in contrato.Itens)
+        foreach (var item in contrato.Itens.OrderBy(i => i.Id))
         {
             var quantidadeAtual = item.QuantidadeContratada + deltasPorContratoItem.GetValueOrDefault(item.Id, 0m);
             var jaMedido = JaMedido(item.Id, null);
@@ -1597,7 +1597,7 @@ public class ContratoService : IContratoService
         ValorLiquido = m.ValorTotalMedido + m.Acertos.Sum(a => a.PrecoTotal) - m.Impostos.Sum(i => i.ValorTotal),
         Observacao = m.Observacao,
         DataCriacao = m.DataCriacao,
-        Itens = m.Itens.Select(ParaMedicaoBmItemDto).ToList(),
+        Itens = m.Itens.OrderBy(i => i.Id).Select(ParaMedicaoBmItemDto).ToList(),
         Acertos = m.Acertos.Select(ParaMedicaoBmAcertoDto).ToList(),
         Impostos = m.Impostos.Select(ParaMedicaoBmImpostoDto).ToList(),
     };
