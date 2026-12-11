@@ -235,6 +235,33 @@ public class ContratoService : IContratoService
         return ParaItemDto(item);
     }
 
+    // Acrescenta um item a contrato já cadastrado (ex.: novo evento de pagamento). O saldo é derivado
+    // de itens x medições, então um item novo nasce com saldo cheio e não afeta BMs existentes.
+    public async Task<ContratoItemDto> AdicionarItemAsync(int contratoId, CreateContratoItemDto dto)
+    {
+        var contrato = await BuscarComItensOuFalhar(contratoId);
+
+        var agora = _timeProvider.GetUtcNow().UtcDateTime;
+        var item = new ContratoItem
+        {
+            ContratoId = contrato.Id,
+            Codigo = string.IsNullOrWhiteSpace(dto.Codigo) ? null : dto.Codigo.Trim(),
+            Descricao = dto.Descricao.Trim(),
+            Unidade = dto.Unidade.Trim(),
+            QuantidadeContratada = dto.QuantidadeContratada,
+            ValorUnitario = dto.ValorUnitario,
+            DataCriacao = agora,
+            DataAtualizacao = agora,
+        };
+
+        _context.ContratoItens.Add(item);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Item {ItemId} adicionado ao contrato {ContratoId}", item.Id, contratoId);
+
+        return ParaItemDto(item);
+    }
+
     // Edição completa (quantidade/valor incluídos) — diferente de AtualizarDescricaoItemAsync,
     // aqui a mudança tem efeito real em saldo/medições, então bloqueia reduzir a quantidade abaixo
     // do que já foi medido em BM Aprovado (mesma base de cálculo usada em CriarMedicaoBmAsync).

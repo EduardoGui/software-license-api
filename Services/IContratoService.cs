@@ -9,6 +9,7 @@ public interface IContratoService
     Task<ContratoDto> CreateAsync(CreateContratoDto dto);
     Task<ContratoDto> UpdateAsync(int id, UpdateContratoDto dto);
     Task<ContratoItemDto> AtualizarDescricaoItemAsync(int contratoId, int itemId, AtualizarDescricaoContratoItemDto dto);
+    Task<ContratoItemDto> AdicionarItemAsync(int contratoId, CreateContratoItemDto dto);
     Task<ContratoItemDto> AtualizarItemAsync(int contratoId, int itemId, UpdateContratoItemDto dto);
     Task ExcluirItemAsync(int contratoId, int itemId);
     Task<ContratoMedicaoConfigDto> AtualizarMedicaoConfigAsync(int id, UpdateContratoMedicaoConfigDto dto);

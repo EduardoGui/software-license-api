@@ -73,6 +73,13 @@ public class ContratosController : ControllerBase
         return Ok(item);
     }
 
+    [HttpPost("{id:int}/itens")]
+    public async Task<ActionResult<ContratoItemDto>> AdicionarItem(int id, CreateContratoItemDto dto)
+    {
+        var item = await _contratoService.AdicionarItemAsync(id, dto);
+        return Ok(item);
+    }
+
     [HttpPut("{id:int}/itens/{itemId:int}")]
     public async Task<ActionResult<ContratoItemDto>> AtualizarItem(int id, int itemId, UpdateContratoItemDto dto)
     {
