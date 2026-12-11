@@ -1597,7 +1597,7 @@ public class ContratoService : IContratoService
         ValorLiquido = m.ValorTotalMedido + m.Acertos.Sum(a => a.PrecoTotal) - m.Impostos.Sum(i => i.ValorTotal),
         Observacao = m.Observacao,
         DataCriacao = m.DataCriacao,
-        Itens = m.Itens.OrderBy(i => i.Id).Select(ParaMedicaoBmItemDto).ToList(),
+        Itens = m.Itens.OrderBy(i => i.ContratoItemId ?? int.MaxValue).ThenBy(i => i.AditivoItemId ?? 0).ThenBy(i => i.Id).Select(ParaMedicaoBmItemDto).ToList(),
         Acertos = m.Acertos.Select(ParaMedicaoBmAcertoDto).ToList(),
         Impostos = m.Impostos.Select(ParaMedicaoBmImpostoDto).ToList(),
     };
