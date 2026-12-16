@@ -76,7 +76,7 @@ public class DashboardService : IDashboardService
 
         var equipamentos = await _context.Equipamentos.Include(e => e.TipoEquipamento).ToListAsync();
         var idsEquipamentosAlocados = new HashSet<int>(
-            await _context.EquipamentoAlocacoes.Where(a => a.DataFim == null).Select(a => a.EquipamentoId).ToListAsync());
+            await _context.EquipamentoAlocacoes.Where(a => a.DataFim == null && !a.Reserva).Select(a => a.EquipamentoId).ToListAsync());
 
         // Só entram equipamentos Locados (os que têm custo mensal) - Comprado não tem valor a acompanhar aqui.
         var equipamentosLocados = equipamentos.Where(e => e.Origem == EquipamentoOrigem.Locado).ToList();

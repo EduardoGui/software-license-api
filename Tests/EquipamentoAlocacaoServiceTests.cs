@@ -294,4 +294,81 @@ public class EquipamentoAlocacaoServiceTests
         Assert.Single(pagina.Itens);
         Assert.Equal(ativa.Id, pagina.Itens[0].Id);
     }
+
+    [Fact]
+    public async Task CreateAsync_DeveColocarEmBackupSemUsuario()
+    {
+        var (service, context) = CriarService();
+        var equipamento = CriarEquipamento(context);
+
+        var alocacao = await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, Reserva = true, DataInicio = Hoje });
+
+        Assert.True(alocacao.Reserva);
+        Assert.Null(alocacao.UsuarioId);
+        Assert.Equal("Backup", alocacao.UsuarioNome);
+    }
+
+    [Fact]
+    public async Task CreateAsync_BackupComUsuario_Falha()
+    {
+        var (service, context) = CriarService();
+        var usuario = CriarUsuarioAtivo(context);
+        var equipamento = CriarEquipamento(context);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, UsuarioId = usuario.Id, Reserva = true, DataInicio = Hoje }));
+    }
+
+    [Fact]
+    public async Task CreateAsync_SemUsuarioENemBackup_Falha()
+    {
+        var (service, context) = CriarService();
+        var equipamento = CriarEquipamento(context);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, DataInicio = Hoje }));
+    }
+
+    [Fact]
+    public async Task CreateAsync_AlocarUsuarioQuandoEmBackup_EncerraBackupNaVespera()
+    {
+        var (service, context) = CriarService();
+        var usuario = CriarUsuarioAtivo(context);
+        var equipamento = CriarEquipamento(context);
+        await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, Reserva = true, DataInicio = Hoje.AddDays(-10) });
+
+        await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, UsuarioId = usuario.Id, DataInicio = Hoje });
+
+        var reserva = await context.EquipamentoAlocacoes.SingleAsync(a => a.Reserva);
+        Assert.Equal(Hoje.AddDays(-1), reserva.DataFim);
+        Assert.Equal(1, await context.EquipamentoAlocacoes.CountAsync(a => a.DataFim == null));
+    }
+
+    [Fact]
+    public async Task CreateAsync_ColocarEmBackupQuandoComUsuario_EncerraAlocacaoDoUsuarioNaVespera()
+    {
+        var (service, context) = CriarService();
+        var usuario = CriarUsuarioAtivo(context);
+        var equipamento = CriarEquipamento(context);
+        await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, UsuarioId = usuario.Id, DataInicio = Hoje.AddDays(-10) });
+        // Com usuário, o equipamento fica Em uso; a troca para Backup parte de equipamento encerrado/disponível:
+        equipamento.Status = "Disponivel";
+        context.SaveChanges();
+
+        await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, Reserva = true, DataInicio = Hoje });
+
+        var deUsuario = await context.EquipamentoAlocacoes.SingleAsync(a => !a.Reserva);
+        Assert.Equal(Hoje.AddDays(-1), deUsuario.DataFim);
+    }
+
+    [Fact]
+    public async Task CreateAsync_BackupDuplicado_Falha()
+    {
+        var (service, context) = CriarService();
+        var equipamento = CriarEquipamento(context);
+        await service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, Reserva = true, DataInicio = Hoje.AddDays(-5) });
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.CreateAsync(new CreateEquipamentoAlocacaoDto { EquipamentoId = equipamento.Id, Reserva = true, DataInicio = Hoje }));
+    }
 }

@@ -1198,6 +1198,9 @@ namespace SoftwareLicense.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int?>("GrupoLocacaoId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Marca")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -1210,6 +1213,10 @@ namespace SoftwareLicense.Api.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("NumeroNotaSaida")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NumeroRomaneio")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
@@ -1243,6 +1250,8 @@ namespace SoftwareLicense.Api.Migrations
                         .HasColumnType("numeric(18,2)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GrupoLocacaoId");
 
                     b.HasIndex("NotaFiscalItemId");
 
@@ -1283,7 +1292,10 @@ namespace SoftwareLicense.Api.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
-                    b.Property<int>("UsuarioId")
+                    b.Property<bool>("Reserva")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("UsuarioId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -1593,6 +1605,38 @@ namespace SoftwareLicense.Api.Migrations
                     b.ToTable("Fornecedores");
                 });
 
+            modelBuilder.Entity("SoftwareLicense.Api.Entities.GrupoLocacao", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("DataAtualizacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataCriacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DescricaoLinha")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("Ordem")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("GruposLocacao");
+                });
+
             modelBuilder.Entity("SoftwareLicense.Api.Entities.Licenca", b =>
                 {
                     b.Property<int>("Id")
@@ -1687,6 +1731,44 @@ namespace SoftwareLicense.Api.Migrations
                     b.HasIndex("LicencaId", "DataVigenciaInicio");
 
                     b.ToTable("LicencaValores");
+                });
+
+            modelBuilder.Entity("SoftwareLicense.Api.Entities.LocacaoLancamentoAvulso", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("DataAtualizacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataCriacao")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Descricao")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FornecedorNome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FornecedorNome", "Data");
+
+                    b.ToTable("LocacaoLancamentosAvulsos");
                 });
 
             modelBuilder.Entity("SoftwareLicense.Api.Entities.Local", b =>
@@ -4136,6 +4218,11 @@ namespace SoftwareLicense.Api.Migrations
 
             modelBuilder.Entity("SoftwareLicense.Api.Entities.Equipamento", b =>
                 {
+                    b.HasOne("SoftwareLicense.Api.Entities.GrupoLocacao", "GrupoLocacao")
+                        .WithMany()
+                        .HasForeignKey("GrupoLocacaoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SoftwareLicense.Api.Entities.NotaFiscalItem", "NotaFiscalItem")
                         .WithMany("Equipamentos")
                         .HasForeignKey("NotaFiscalItemId")
@@ -4146,6 +4233,8 @@ namespace SoftwareLicense.Api.Migrations
                         .HasForeignKey("TipoEquipamentoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("GrupoLocacao");
 
                     b.Navigation("NotaFiscalItem");
 
@@ -4163,8 +4252,7 @@ namespace SoftwareLicense.Api.Migrations
                     b.HasOne("SoftwareLicense.Api.Entities.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Equipamento");
 

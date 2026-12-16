@@ -25,6 +25,7 @@ public class EquipamentoService : IEquipamentoService
     {
         var query = _context.Equipamentos
             .Include(e => e.TipoEquipamento)
+            .Include(e => e.GrupoLocacao)
             .Include(e => e.NotaFiscalItem)
             .ThenInclude(i => i!.NotaFiscalEntrada)
             .AsQueryable();
@@ -96,6 +97,24 @@ public class EquipamentoService : IEquipamentoService
         equipamento.FornecedorNome = dto.FornecedorNome;
         // Locado sempre grava um número, nunca null - ver NotaFiscalEntradaService.AdicionarItemAsync.
         equipamento.ValorMensal = equipamento.Origem == EquipamentoOrigem.Locado ? dto.ValorMensal ?? 0m : null;
+        if (equipamento.Origem == EquipamentoOrigem.Locado)
+        {
+            if (dto.DataInicioContrato is not null && dto.DataFimContrato is not null && dto.DataFimContrato < dto.DataInicioContrato)
+            {
+                throw new BusinessRuleException("O fim da locação não pode ser anterior ao início.");
+            }
+
+            // Início da locação = data de envio do romaneio do fornecedor (é daqui que a cobrança começa).
+            equipamento.DataInicioContrato = dto.DataInicioContrato ?? equipamento.DataInicioContrato;
+            equipamento.NumeroRomaneio = string.IsNullOrWhiteSpace(dto.NumeroRomaneio) ? null : dto.NumeroRomaneio.Trim();
+            if (dto.GrupoLocacaoId is not null && !await _context.GruposLocacao.AnyAsync(g => g.Id == dto.GrupoLocacaoId))
+            {
+                throw new BusinessRuleException("Grupo de locação não encontrado.");
+            }
+
+            equipamento.GrupoLocacaoId = dto.GrupoLocacaoId;
+        }
+
         equipamento.DataFimContrato = dto.DataFimContrato;
         equipamento.Status = status;
         equipamento.Observacao = dto.Observacao;
@@ -114,12 +133,20 @@ public class EquipamentoService : IEquipamentoService
         var equipamento = await BuscarOuFalhar(id);
 
         var alocacaoAtiva = (await BuscarAlocacoesAtivasAsync([id])).GetValueOrDefault(id);
-        if (alocacaoAtiva is not null)
+        if (alocacaoAtiva is not null && !alocacaoAtiva.Reserva)
         {
             throw new BusinessRuleException("Não é possível dar baixa em um equipamento alocado a um usuário. Encerre a alocação antes.");
         }
 
         var hoje = Hoje();
+
+        if (alocacaoAtiva is not null)
+        {
+            // Equipamento em Backup: o período de reserva termina na baixa.
+            var reserva = await _context.EquipamentoAlocacoes.FirstAsync(a => a.EquipamentoId == id && a.DataFim == null);
+            reserva.DataFim = hoje < reserva.DataInicio ? reserva.DataInicio : hoje;
+            reserva.DataAtualizacao = _timeProvider.GetUtcNow().UtcDateTime;
+        }
 
         equipamento.Status = EquipamentoStatus.Baixado;
         equipamento.DataBaixa = hoje;
@@ -244,6 +271,7 @@ public class EquipamentoService : IEquipamentoService
     {
         var equipamento = await _context.Equipamentos
             .Include(e => e.TipoEquipamento)
+            .Include(e => e.GrupoLocacao)
             .Include(e => e.NotaFiscalItem)
             .ThenInclude(i => i!.NotaFiscalEntrada)
             .FirstOrDefaultAsync(e => e.Id == id);
@@ -256,7 +284,9 @@ public class EquipamentoService : IEquipamentoService
         return equipamento;
     }
 
-    private async Task<Dictionary<int, (int UsuarioId, string UsuarioNome)?>> BuscarAlocacoesAtivasAsync(IEnumerable<int> equipamentoIds)
+    private sealed record AlocacaoAtiva(int? UsuarioId, string UsuarioNome, bool Reserva);
+
+    private async Task<Dictionary<int, AlocacaoAtiva?>> BuscarAlocacoesAtivasAsync(IEnumerable<int> equipamentoIds)
     {
         var alocacoes = await _context.EquipamentoAlocacoes
             .Where(a => a.DataFim == null && equipamentoIds.Contains(a.EquipamentoId))
@@ -265,14 +295,15 @@ public class EquipamentoService : IEquipamentoService
 
         return alocacoes.ToDictionary(
             a => a.EquipamentoId,
-            (int UsuarioId, string UsuarioNome)? (a) => (a.UsuarioId, a.Usuario.Nome));
+            AlocacaoAtiva? (a) => new AlocacaoAtiva(a.UsuarioId, a.Reserva ? "Backup" : a.Usuario?.Nome ?? string.Empty, a.Reserva));
     }
 
-    private static EquipamentoDto ParaDto(Equipamento e, (int UsuarioId, string UsuarioNome)? alocacaoAtivaAtual)
+    private static EquipamentoDto ParaDto(Equipamento e, AlocacaoAtiva? alocacaoAtivaAtual)
     {
+        // Backup não é uso: o equipamento segue Disponível, só que sinalizado como reserva.
         var status = e.Status == EquipamentoStatus.Baixado
             ? EquipamentoStatus.Baixado
-            : alocacaoAtivaAtual is not null
+            : alocacaoAtivaAtual is { Reserva: false }
                 ? EquipamentoStatus.EmUso
                 : e.Status;
 
@@ -293,6 +324,9 @@ public class EquipamentoService : IEquipamentoService
             DataChegada = e.NotaFiscalItem?.NotaFiscalEntrada.DataEntrada,
             ValorMensal = e.ValorMensal,
             DataInicioContrato = e.DataInicioContrato,
+            NumeroRomaneio = e.NumeroRomaneio,
+            GrupoLocacaoId = e.GrupoLocacaoId,
+            GrupoLocacaoTitulo = e.GrupoLocacao?.Titulo,
             DataFimContrato = e.DataFimContrato,
             Status = status,
             DataBaixa = e.DataBaixa,
@@ -300,6 +334,7 @@ public class EquipamentoService : IEquipamentoService
             Observacao = e.Observacao,
             UsuarioAtualId = alocacaoAtivaAtual?.UsuarioId,
             UsuarioAtualNome = alocacaoAtivaAtual?.UsuarioNome,
+            EmBackup = alocacaoAtivaAtual is { Reserva: true },
             DataCriacao = e.DataCriacao,
             DataAtualizacao = e.DataAtualizacao,
         };

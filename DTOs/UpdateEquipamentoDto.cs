@@ -22,6 +22,13 @@ public class UpdateEquipamentoDto
     [Range(0, double.MaxValue, ErrorMessage = "Valor mensal não pode ser negativo.")]
     public decimal? ValorMensal { get; set; }
 
+    public DateOnly? DataInicioContrato { get; set; }
+
+    [MaxLength(50)]
+    public string? NumeroRomaneio { get; set; }
+
+    public int? GrupoLocacaoId { get; set; }
+
     public DateOnly? DataFimContrato { get; set; }
 
     [Required(ErrorMessage = "Status é obrigatório.")]

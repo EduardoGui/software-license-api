@@ -36,6 +36,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<NotaFiscalEntrada> NotasFiscaisEntrada => Set<NotaFiscalEntrada>();
     public DbSet<NotaFiscalItem> NotasFiscaisItens => Set<NotaFiscalItem>();
     public DbSet<Equipamento> Equipamentos => Set<Equipamento>();
+    public DbSet<GrupoLocacao> GruposLocacao => Set<GrupoLocacao>();
+    public DbSet<LocacaoLancamentoAvulso> LocacaoLancamentosAvulsos => Set<LocacaoLancamentoAvulso>();
     public DbSet<EquipamentoAlocacao> EquipamentoAlocacoes => Set<EquipamentoAlocacao>();
     public DbSet<EquipamentoAnexo> EquipamentoAnexos => Set<EquipamentoAnexo>();
     public DbSet<UsuarioAnexo> UsuarioAnexos => Set<UsuarioAnexo>();
@@ -699,12 +701,28 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.ValorMensal).HasPrecision(18, 2);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
             entity.Property(e => e.NumeroNotaSaida).HasMaxLength(50);
+            entity.Property(e => e.NumeroRomaneio).HasMaxLength(50);
             entity.Property(e => e.Observacao).HasMaxLength(1000);
             entity.HasIndex(e => e.Patrimonio).IsUnique();
             entity.HasIndex(e => e.Status);
             entity.HasIndex(e => e.TipoEquipamentoId);
             entity.HasOne(e => e.TipoEquipamento).WithMany().HasForeignKey(e => e.TipoEquipamentoId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.NotaFiscalItem).WithMany(i => i.Equipamentos).HasForeignKey(e => e.NotaFiscalItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.GrupoLocacao).WithMany().HasForeignKey(e => e.GrupoLocacaoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<GrupoLocacao>(entity =>
+        {
+            entity.Property(g => g.Titulo).IsRequired().HasMaxLength(100);
+            entity.Property(g => g.DescricaoLinha).IsRequired().HasMaxLength(150);
+        });
+
+        modelBuilder.Entity<LocacaoLancamentoAvulso>(entity =>
+        {
+            entity.Property(l => l.FornecedorNome).IsRequired().HasMaxLength(200);
+            entity.Property(l => l.Descricao).IsRequired().HasMaxLength(200);
+            entity.Property(l => l.Valor).HasPrecision(18, 2);
+            entity.HasIndex(l => new { l.FornecedorNome, l.Data });
         });
 
         modelBuilder.Entity<EquipamentoAlocacao>(entity =>

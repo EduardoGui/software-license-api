@@ -14,7 +14,11 @@ public class Equipamento
     public string Origem { get; set; } = string.Empty;
     public string? FornecedorNome { get; set; }
     public decimal? ValorMensal { get; set; }
+    // Início da cobrança da locação = data de envio do romaneio do fornecedor (pode ser diferente da data da NF).
     public DateOnly? DataInicioContrato { get; set; }
+    public string? NumeroRomaneio { get; set; }
+    public int? GrupoLocacaoId { get; set; }
+    public GrupoLocacao? GrupoLocacao { get; set; }
     public DateOnly? DataFimContrato { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateOnly? DataBaixa { get; set; }

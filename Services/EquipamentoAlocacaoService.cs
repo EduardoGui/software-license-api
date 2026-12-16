@@ -85,14 +85,28 @@ public class EquipamentoAlocacaoService : IEquipamentoAlocacaoService
             .FirstOrDefaultAsync(e => e.Id == dto.EquipamentoId)
             ?? throw new NotFoundException($"Equipamento {dto.EquipamentoId} não encontrado.");
 
-        var usuario = await _context.Usuarios.FindAsync(dto.UsuarioId)
-            ?? throw new NotFoundException($"Usuário {dto.UsuarioId} não encontrado.");
-
-        var hoje = Hoje();
-
-        if (UsuarioStatus.Calcular(usuario, hoje) != UsuarioStatus.Ativo)
+        Usuario? usuario = null;
+        if (dto.Reserva)
         {
-            throw new BusinessRuleException("Não é possível alocar um equipamento para um usuário que não está ativo.");
+            if (dto.UsuarioId is not null)
+            {
+                throw new BusinessRuleException("A alocação em Backup não tem usuário.");
+            }
+        }
+        else
+        {
+            if (dto.UsuarioId is null or < 1)
+            {
+                throw new BusinessRuleException("Informe o usuário ou marque o equipamento como Backup.");
+            }
+
+            usuario = await _context.Usuarios.FindAsync(dto.UsuarioId.Value)
+                ?? throw new NotFoundException($"Usuário {dto.UsuarioId} não encontrado.");
+
+            if (UsuarioStatus.Calcular(usuario, Hoje()) != UsuarioStatus.Ativo)
+            {
+                throw new BusinessRuleException("Não é possível alocar um equipamento para um usuário que não está ativo.");
+            }
         }
 
         if (equipamento.Status != EquipamentoStatus.Disponivel)
@@ -100,22 +114,40 @@ public class EquipamentoAlocacaoService : IEquipamentoAlocacaoService
             throw new BusinessRuleException("Este equipamento não está disponível para alocação.");
         }
 
-        var jaAlocado = await _context.EquipamentoAlocacoes.AnyAsync(a => a.EquipamentoId == dto.EquipamentoId && a.DataFim == null);
-        if (jaAlocado)
+        var agora = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var aberta = await _context.EquipamentoAlocacoes
+            .FirstOrDefaultAsync(a => a.EquipamentoId == dto.EquipamentoId && a.DataFim == null);
+        if (aberta is not null)
         {
-            throw new BusinessRuleException("Este equipamento já está alocado a um usuário.");
+            if (aberta.Reserva == dto.Reserva)
+            {
+                throw new BusinessRuleException(dto.Reserva
+                    ? "Este equipamento já está em Backup."
+                    : "Este equipamento já está alocado a um usuário.");
+            }
+
+            // Troca de situação (Backup <-> usuário): encerra a anterior na véspera, sem sobrepor dias.
+            if (dto.DataInicio <= aberta.DataInicio)
+            {
+                throw new BusinessRuleException(
+                    $"A data de início deve ser posterior ao início da situação atual ({aberta.DataInicio:dd/MM/yyyy}).");
+            }
+
+            aberta.DataFim = dto.DataInicio.AddDays(-1);
+            aberta.DataAtualizacao = agora;
         }
 
-        if (dto.DataInicio < usuario.DataInicio)
+        if (usuario is not null && dto.DataInicio < usuario.DataInicio)
         {
             throw new BusinessRuleException("A data de início da alocação não pode ser anterior ao início do usuário.");
         }
 
-        var agora = _timeProvider.GetUtcNow().UtcDateTime;
         var alocacao = new EquipamentoAlocacao
         {
             EquipamentoId = dto.EquipamentoId,
-            UsuarioId = dto.UsuarioId,
+            UsuarioId = usuario?.Id,
+            Reserva = dto.Reserva,
             DataInicio = dto.DataInicio,
             Observacao = dto.Observacao,
             DataCriacao = agora,
@@ -126,8 +158,8 @@ public class EquipamentoAlocacaoService : IEquipamentoAlocacaoService
         await _context.SaveChangesAsync();
 
         _logger.LogInformation(
-            "Equipamento {EquipamentoId} alocado para o usuário {UsuarioId} (alocação {AlocacaoId})",
-            dto.EquipamentoId, dto.UsuarioId, alocacao.Id);
+            "Equipamento {EquipamentoId} alocado para {Destino} (alocação {AlocacaoId})",
+            dto.EquipamentoId, dto.Reserva ? "Backup" : $"o usuário {dto.UsuarioId}", alocacao.Id);
 
         alocacao.Usuario = usuario;
         alocacao.Equipamento = equipamento;
@@ -194,7 +226,7 @@ public class EquipamentoAlocacaoService : IEquipamentoAlocacaoService
         {
             var hoje = Hoje();
 
-            if (UsuarioStatus.Calcular(alocacao.Usuario, hoje) != UsuarioStatus.Ativo)
+            if (alocacao.Usuario is not null && UsuarioStatus.Calcular(alocacao.Usuario, hoje) != UsuarioStatus.Ativo)
             {
                 throw new BusinessRuleException("Não é possível reativar: o usuário não está ativo.");
             }
@@ -235,7 +267,8 @@ public class EquipamentoAlocacaoService : IEquipamentoAlocacaoService
         EquipamentoId = a.EquipamentoId,
         EquipamentoDescricao = EquipamentoDescricaoHelper.Descrever(a.Equipamento),
         UsuarioId = a.UsuarioId,
-        UsuarioNome = a.Usuario.Nome,
+        UsuarioNome = a.Reserva ? "Backup" : a.Usuario?.Nome ?? string.Empty,
+        Reserva = a.Reserva,
         DataInicio = a.DataInicio,
         DataFim = a.DataFim,
         Observacao = a.Observacao,

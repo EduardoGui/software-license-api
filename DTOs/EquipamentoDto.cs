@@ -19,6 +19,9 @@ public class EquipamentoDto
     public DateOnly? DataChegada { get; set; }
     public decimal? ValorMensal { get; set; }
     public DateOnly? DataInicioContrato { get; set; }
+    public string? NumeroRomaneio { get; set; }
+    public int? GrupoLocacaoId { get; set; }
+    public string? GrupoLocacaoTitulo { get; set; }
     public DateOnly? DataFimContrato { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateOnly? DataBaixa { get; set; }
@@ -26,6 +29,8 @@ public class EquipamentoDto
     public string? Observacao { get; set; }
     public int? UsuarioAtualId { get; set; }
     public string? UsuarioAtualNome { get; set; }
+    // Em reserva: a máquina existe, mas não está com ninguém e não é cobrada.
+    public bool EmBackup { get; set; }
     public DateTime DataCriacao { get; set; }
     public DateTime DataAtualizacao { get; set; }
 }

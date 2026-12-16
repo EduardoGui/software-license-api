@@ -59,12 +59,18 @@ public class RelatorioMensalLocacaoService : IRelatorioMensalLocacaoService
         // Responsável atual = alocação em uso (DataFim null) - só existe uma por equipamento
         // (regra já garantida em EquipamentoAlocacaoService), então não precisa desempatar.
         var responsavelPorEquipamento = await _context.EquipamentoAlocacoes
-            .Where(a => equipamentoIds.Contains(a.EquipamentoId) && a.DataFim == null)
-            .Select(a => new { a.EquipamentoId, a.Usuario.Nome, a.Usuario.Email })
+            .Where(a => equipamentoIds.Contains(a.EquipamentoId) && a.DataFim == null && !a.Reserva)
+            .Select(a => new { a.EquipamentoId, a.Usuario!.Nome, a.Usuario.Email })
             .ToDictionaryAsync(a => a.EquipamentoId, a => (a.Nome, a.Email));
 
+        // Dias em Backup (reserva) não são cobrados.
+        var alocacoesDoMes = await _context.EquipamentoAlocacoes
+            .Where(a => equipamentoIds.Contains(a.EquipamentoId) && a.DataInicio <= fimMes && (a.DataFim == null || a.DataFim >= inicioMes))
+            .ToListAsync();
+        var alocacoesPorEquipamento = alocacoesDoMes.ToLookup(a => a.EquipamentoId);
+
         var itens = equipamentos
-            .Select(e => CalcularItem(e, inicioMes, fimMes, diasNoMes, responsavelPorEquipamento.GetValueOrDefault(e.Id)))
+            .Select(e => CalcularItem(e, inicioMes, fimMes, diasNoMes, responsavelPorEquipamento.GetValueOrDefault(e.Id), alocacoesPorEquipamento[e.Id]))
             .OrderBy(i => i.UsuarioResponsavelNome is null)
             .ThenBy(i => i.UsuarioResponsavelNome, StringComparer.OrdinalIgnoreCase)
             .ThenBy(i => i.TipoEquipamentoNome)
@@ -122,7 +128,8 @@ public class RelatorioMensalLocacaoService : IRelatorioMensalLocacaoService
     }
 
     private static RelatorioMensalLocacaoItemDto CalcularItem(
-        Equipamento equipamento, DateOnly inicioMes, DateOnly fimMes, int diasNoMes, (string? Nome, string? Email) responsavel)
+        Equipamento equipamento, DateOnly inicioMes, DateOnly fimMes, int diasNoMes, (string? Nome, string? Email) responsavel,
+        IEnumerable<EquipamentoAlocacao> alocacoes)
     {
         var inicioAtivo = equipamento.DataInicioContrato!.Value > inicioMes ? equipamento.DataInicioContrato.Value : inicioMes;
         var fimAtivo = equipamento.DataFimContrato is not null && equipamento.DataFimContrato.Value < fimMes
@@ -130,6 +137,13 @@ public class RelatorioMensalLocacaoService : IRelatorioMensalLocacaoService
             : fimMes;
 
         var diasAtivos = Math.Clamp(fimAtivo.DayNumber - inicioAtivo.DayNumber + 1, 0, diasNoMes);
+        if (diasAtivos > 0)
+        {
+            var diasBackup = LocacaoPeriodos.Segmentar(inicioAtivo, fimAtivo, alocacoes)
+                .Where(s => !s.Cobrado)
+                .Sum(s => LocacaoPeriodos.DiasCorridos(s.Inicio, s.Fim));
+            diasAtivos = Math.Max(0, diasAtivos - diasBackup);
+        }
 
         var valorMensal = equipamento.ValorMensal ?? 0m;
         var valorNoMes = diasAtivos == diasNoMes
