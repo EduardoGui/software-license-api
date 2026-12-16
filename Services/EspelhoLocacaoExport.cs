@@ -228,11 +228,13 @@ public partial class EspelhoLocacaoService
             Faixa($"A{linha}:N{linha}", TituloBackup);
             linha++;
             var primeira = linha;
+            var verde = XLColor.FromHtml("#D1FAE5");
+            var cinzaDevolvida = XLColor.FromHtml("#D4D4D8");
             foreach (var b in espelho.Backups)
             {
                 ws.Cell(linha, 1).Value = b.Item;
                 ws.Cell(linha, 2).Value = b.Descricao;
-                ws.Cell(linha, 3).Value = "Backup";
+                ws.Cell(linha, 3).Value = b.EmAberto ? "Em Backup" : "Saiu do Backup";
                 ws.Cell(linha, 4).Value = b.Patrimonio ?? "-";
                 ws.Cell(linha, 5).Value = "mês";
                 ws.Cell(linha, 8).Value = b.Inicio.ToDateTime(TimeOnly.MinValue);
@@ -244,6 +246,10 @@ public partial class EspelhoLocacaoService
                 linha++;
             }
             EstiloLinhas(primeira, linha - 1);
+            for (var i = 0; i < espelho.Backups.Count; i++)
+            {
+                ws.Range(primeira + i, 1, primeira + i, 14).Style.Fill.BackgroundColor = espelho.Backups[i].EmAberto ? verde : cinzaDevolvida;
+            }
         }
 
         ws.PageSetup.PageOrientation = XLPageOrientation.Landscape;
@@ -282,6 +288,8 @@ public partial class EspelhoLocacaoService
     {
         private static readonly XColor Rosa = XColor.FromArgb(0xE4, 0x9E, 0xDD);
         private static readonly XColor Cinza = XColor.FromArgb(0xD9, 0xD9, 0xD9);
+        private static readonly XColor BackupAberto = XColor.FromArgb(0xD1, 0xFA, 0xE5);
+        private static readonly XColor BackupEncerrado = XColor.FromArgb(0xD4, 0xD4, 0xD8);
         private static readonly XColor LinhaCor = XColor.FromArgb(0xF2, 0xF2, 0xF2);
         private static readonly XPen Borda = new(XColor.FromArgb(0x40, 0x40, 0x40), 0.4);
         private static readonly XFont Normal = new("DejaVuSans", 6.6);
@@ -358,7 +366,7 @@ public partial class EspelhoLocacaoService
                 _y += AlturaLinha + 1;
                 foreach (var b in _espelho.Backups)
                 {
-                    Linha([b.Item.ToString(PtBr), b.Descricao, "Backup", b.Patrimonio ?? "-", "mês", "", "", b.Inicio.ToString("dd/MM/yyyy", PtBr), b.Fim.ToString("dd/MM/yyyy", PtBr), "", "", "-", "", ""]);
+                    Linha([b.Item.ToString(PtBr), b.Descricao, b.EmAberto ? "Em Backup" : "Saiu do Backup", b.Patrimonio ?? "-", "mês", "", "", b.Inicio.ToString("dd/MM/yyyy", PtBr), b.Fim.ToString("dd/MM/yyyy", PtBr), "", "", "-", "", ""], b.EmAberto ? BackupAberto : BackupEncerrado);
                 }
             }
 
@@ -495,10 +503,10 @@ public partial class EspelhoLocacaoService
             }
         }
 
-        private void Linha(string[] valores)
+        private void Linha(string[] valores, XColor? fundo = null)
         {
             Garantir(AlturaLinha);
-            Retangulo(Margem, _y, Largura, AlturaLinha, LinhaCor);
+            Retangulo(Margem, _y, Largura, AlturaLinha, fundo ?? LinhaCor);
             var x = Margem;
             for (var c = 0; c < valores.Length; c++)
             {

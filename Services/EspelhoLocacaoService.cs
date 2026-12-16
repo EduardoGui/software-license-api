@@ -206,6 +206,7 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
                 Patrimonio = FormatarPatrimonio(b.Equipamento.Patrimonio),
                 Inicio = b.Inicio > periodoFim ? periodoFim : b.Inicio,
                 Fim = b.Fim > periodoFim ? periodoFim : b.Fim,
+                EmAberto = b.Fim >= fimMes,
             })
             .ToList();
 

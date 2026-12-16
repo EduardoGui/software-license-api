@@ -365,4 +365,24 @@ public class EspelhoLocacaoServiceTests
         Assert.Equal(235m, linhas.Where(l => l.Patrimonio == "8559").Sum(l => l.Total));
         Assert.Equal(415.17m, espelho.TotalBruto);
     }
+
+    [Fact]
+    public async Task Backups_MarcamEmAbertoQuandoContinuamNoFimDoMes()
+    {
+        var (service, c) = CriarService();
+        var g = Grupo(c, "LOCAÇÃO DE NOTEBOOKS", "Locação de Notebook", 1);
+        var tipo = Tipo(c);
+        // 3769: vira Backup em 24/11 e segue em aberto; 2474: Backup até 23/11, depois alocada a um usuário.
+        var aberta = Locado(c, tipo, g, "3769", 235m, new DateOnly(2026, 2, 1));
+        Aloca(c, aberta, Pessoa(c, "Flávio"), new DateOnly(2026, 2, 1), new DateOnly(2026, 11, 23));
+        Aloca(c, aberta, null, new DateOnly(2026, 11, 24), reserva: true);
+        var alocada = Locado(c, tipo, g, "2474", 235m, new DateOnly(2026, 7, 2));
+        Aloca(c, alocada, null, new DateOnly(2026, 6, 29), new DateOnly(2026, 11, 23), reserva: true);
+        Aloca(c, alocada, Pessoa(c, "Renato"), new DateOnly(2026, 11, 24));
+
+        var espelho = await service.GerarAsync(Filtro(2026, 11));
+
+        Assert.True(espelho.Backups.Single(b => b.Patrimonio == "3769").EmAberto);
+        Assert.False(espelho.Backups.Single(b => b.Patrimonio == "2474").EmAberto);
+    }
 }

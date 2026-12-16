@@ -78,4 +78,6 @@ public class EspelhoLocacaoBackupDto
     public string? Patrimonio { get; set; }
     public DateOnly Inicio { get; set; }
     public DateOnly Fim { get; set; }
+    // true: ainda em Backup no fim do período (verde); false: saiu do Backup ou foi devolvida dentro do mês (cinza).
+    public bool EmAberto { get; set; }
 }
