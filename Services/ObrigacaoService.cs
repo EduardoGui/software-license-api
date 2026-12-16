@@ -1024,6 +1024,7 @@ public class ObrigacaoService : IObrigacaoService
         Cancelada = o.Cancelada,
         Etapa = CalcularEtapa(o),
         CriadoPorNome = o.OrdemCompra?.CriadoPorUsuario?.Nome ?? o.DespesaAvulsa?.CriadoPorUsuario?.Nome,
+        CriadoPorUsuarioId = o.OrdemCompra?.CriadoPorUsuarioId ?? o.DespesaAvulsa?.CriadoPorUsuarioId,
         ResponsavelUsuarioId = o.ResponsavelUsuarioId,
         ResponsavelNome = o.Responsavel?.Nome,
         DataAtribuicao = o.DataAtribuicao,

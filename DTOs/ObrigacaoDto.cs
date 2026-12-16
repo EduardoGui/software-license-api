@@ -46,6 +46,7 @@ public class ObrigacaoDto
     public bool OrdemCompraAssinada { get; set; }
     // Quem criou a OC/despesa de origem (nulo em medição e em registros antigos).
     public string? CriadoPorNome { get; set; }
+    public int? CriadoPorUsuarioId { get; set; }
     // Usuário Administrativo a quem o Administrador atribuiu a obrigação (nulo = sem responsável).
     public int? ResponsavelUsuarioId { get; set; }
     public string? ResponsavelNome { get; set; }
