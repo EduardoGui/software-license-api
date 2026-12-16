@@ -263,17 +263,4 @@ public class RelatorioMensalLocacaoServiceTests
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             service.GerarAsync(new RelatorioMensalLocacaoFiltroDto { Ano = 2026, Mes = 13 }));
     }
-
-    [Fact]
-    public async Task GerarExcel_DeveGerarArquivoNaoVazio()
-    {
-        var (service, context) = CriarService();
-        var tipo = CriarTipo(context);
-        CriarEquipamentoLocado(context, tipo, new DateOnly(2026, 1, 1), null, valorMensal: 300m);
-        var relatorio = await service.GerarAsync(new RelatorioMensalLocacaoFiltroDto { Ano = 2026, Mes = 8 });
-
-        var arquivo = service.GerarExcel(relatorio);
-
-        Assert.NotEmpty(arquivo);
-    }
 }

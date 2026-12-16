@@ -1,4 +1,3 @@
-using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using SoftwareLicense.Api.Data;
 using SoftwareLicense.Api.DTOs;
@@ -84,47 +83,6 @@ public class RelatorioMensalLocacaoService : IRelatorioMensalLocacaoService
             Itens = itens,
             TotalGeral = itens.Sum(i => i.ValorNoMes),
         };
-    }
-
-    public byte[] GerarExcel(RelatorioMensalLocacaoDto relatorio)
-    {
-        using var workbook = new XLWorkbook();
-        var planilha = workbook.Worksheets.Add("Espelho de Medicao");
-
-        string[] cabecalhos = ["Tipo", "Patrimônio", "Nº Série", "Data de Chegada", "Fornecedor", "Usuário responsável", "E-mail", "Valor mensal", "Dias ativos", "Dias no mês", "Valor no mês"];
-        for (var coluna = 0; coluna < cabecalhos.Length; coluna++)
-        {
-            planilha.Cell(1, coluna + 1).Value = cabecalhos[coluna];
-        }
-        planilha.Row(1).Style.Font.Bold = true;
-
-        var linha = 2;
-        foreach (var item in relatorio.Itens)
-        {
-            planilha.Cell(linha, 1).Value = item.TipoEquipamentoNome;
-            planilha.Cell(linha, 2).Value = item.Patrimonio ?? "-";
-            planilha.Cell(linha, 3).Value = item.NumeroSerie ?? "-";
-            planilha.Cell(linha, 4).Value = item.DataChegada.HasValue ? item.DataChegada.Value.ToString("dd/MM/yyyy") : "-";
-            planilha.Cell(linha, 5).Value = item.FornecedorNome ?? "-";
-            planilha.Cell(linha, 6).Value = item.UsuarioResponsavelNome ?? "-";
-            planilha.Cell(linha, 7).Value = item.UsuarioResponsavelEmail ?? "-";
-            planilha.Cell(linha, 8).Value = item.ValorMensal;
-            planilha.Cell(linha, 9).Value = item.DiasAtivos;
-            planilha.Cell(linha, 10).Value = item.DiasNoMes;
-            planilha.Cell(linha, 11).Value = item.ValorNoMes;
-            linha++;
-        }
-
-        planilha.Cell(linha, 10).Value = "Total";
-        planilha.Cell(linha, 10).Style.Font.Bold = true;
-        planilha.Cell(linha, 11).Value = relatorio.TotalGeral;
-        planilha.Cell(linha, 11).Style.Font.Bold = true;
-
-        planilha.Columns().AdjustToContents();
-
-        using var stream = new MemoryStream();
-        workbook.SaveAs(stream);
-        return stream.ToArray();
     }
 
     private static RelatorioMensalLocacaoItemDto CalcularItem(

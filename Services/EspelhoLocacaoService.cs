@@ -117,10 +117,21 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
         var nomesCurtos = MontarNomesCurtos(rascunhos.Where(r => r.Segmento.UsuarioId is not null)
             .Select(r => (r.Segmento.UsuarioId!.Value, r.Segmento.UsuarioNome ?? string.Empty)));
 
+        // Cada grupo é subdividido por valor mensal (ex.: notebooks de 365 separados dos de 400).
+        // O valor só entra no título quando o grupo tem mais de um valor.
+        var valoresPorGrupo = rascunhos
+            .GroupBy(r => ChaveGrupo(r.Equipamento))
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Equipamento.ValorMensal ?? 0m).Distinct().Count());
+
         var gruposDto = new List<(int Ordem, EspelhoLocacaoGrupoDto Grupo)>();
-        foreach (var porGrupo in rascunhos.GroupBy(r => ChaveGrupo(r.Equipamento)).OrderBy(g => g.Key.Ordem).ThenBy(g => g.Key.Titulo))
+        foreach (var porGrupo in rascunhos
+            .GroupBy(r => (Chave: ChaveGrupo(r.Equipamento), Valor: r.Equipamento.ValorMensal ?? 0m))
+            .OrderBy(g => g.Key.Chave.Ordem).ThenBy(g => g.Key.Chave.Titulo).ThenBy(g => g.Key.Valor))
         {
-            var grupo = new EspelhoLocacaoGrupoDto { Titulo = porGrupo.Key.Titulo };
+            var titulo = valoresPorGrupo[porGrupo.Key.Chave] > 1
+                ? $"{porGrupo.Key.Chave.Titulo} — R$ {porGrupo.Key.Valor.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))}/mês"
+                : porGrupo.Key.Chave.Titulo;
+            var grupo = new EspelhoLocacaoGrupoDto { Titulo = titulo };
             var item = 1;
             foreach (var r in porGrupo
                 .OrderBy(r => r.Equipamento.DataInicioContrato)
@@ -140,7 +151,8 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
                 {
                     Item = item++,
                     EquipamentoId = r.Equipamento.Id,
-                    Descricao = porGrupo.Key.DescricaoLinha,
+                    Descricao = porGrupo.Key.Chave.DescricaoLinha,
+                    Equipamento = DescreverEquipamento(r.Equipamento),
                     Responsavel = r.Segmento.UsuarioId is { } uid ? nomesCurtos[uid] : "-",
                     ResponsavelNome = r.Segmento.UsuarioNome,
                     SemUsuario = r.Segmento.UsuarioId is null,
@@ -157,7 +169,7 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
             }
 
             grupo.Subtotal = grupo.Linhas.Sum(l => l.Total);
-            gruposDto.Add((porGrupo.Key.Ordem, grupo));
+            gruposDto.Add((porGrupo.Key.Chave.Ordem, grupo));
         }
 
         var semGrupo = equipamentos.Count(e => e.GrupoLocacaoId is null);
@@ -201,7 +213,7 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
             : fornecedores.Count == 1 ? fornecedores[0]! : "TODOS";
 
         var totalAvulsos = avulsos.Sum(a => a.Valor);
-        var gruposOrdenados = gruposDto.OrderBy(g => g.Ordem).Select(g => g.Grupo).ToList();
+        var gruposOrdenados = gruposDto.Select(g => g.Grupo).ToList();
 
         return new EspelhoLocacaoDto
         {
@@ -234,6 +246,13 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
 
         var tipo = e.TipoEquipamento.Nome;
         return (10_000 + e.TipoEquipamentoId, $"LOCAÇÃO DE {tipo.ToUpperInvariant()}", $"Locação de {tipo}");
+    }
+
+    private static string DescreverEquipamento(Equipamento e)
+    {
+        var partes = new[] { e.Marca, e.Modelo }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim());
+        var texto = string.Join(' ', partes);
+        return texto.Length > 0 ? texto : e.TipoEquipamento.Nome;
     }
 
     private static string Rotulo(Equipamento e)

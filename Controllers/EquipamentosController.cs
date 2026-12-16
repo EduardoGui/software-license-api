@@ -11,12 +11,10 @@ namespace SoftwareLicense.Api.Controllers;
 public class EquipamentosController : ControllerBase
 {
     private readonly IEquipamentoService _equipamentoService;
-    private readonly IRelatorioMensalLocacaoService _relatorioMensalLocacaoService;
 
-    public EquipamentosController(IEquipamentoService equipamentoService, IRelatorioMensalLocacaoService relatorioMensalLocacaoService)
+    public EquipamentosController(IEquipamentoService equipamentoService)
     {
         _equipamentoService = equipamentoService;
-        _relatorioMensalLocacaoService = relatorioMensalLocacaoService;
     }
 
     [HttpGet]
@@ -52,21 +50,6 @@ public class EquipamentosController : ControllerBase
     {
         var inventario = await _equipamentoService.GetInventarioAsync(filtro);
         return Ok(inventario);
-    }
-
-    [HttpGet("relatorio-mensal")]
-    public async Task<IActionResult> RelatorioMensal([FromQuery] RelatorioMensalLocacaoFiltroDto filtro, [FromQuery] string? formato)
-    {
-        var relatorio = await _relatorioMensalLocacaoService.GerarAsync(filtro);
-
-        if (string.Equals(formato, "xlsx", StringComparison.OrdinalIgnoreCase))
-        {
-            var arquivo = _relatorioMensalLocacaoService.GerarExcel(relatorio);
-            var nomeArquivo = $"relatorio-locacao-{filtro.Ano:D4}-{filtro.Mes:D2}.xlsx";
-            return File(arquivo, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nomeArquivo);
-        }
-
-        return Ok(relatorio);
     }
 
     [HttpGet("{id:int}/anexos")]

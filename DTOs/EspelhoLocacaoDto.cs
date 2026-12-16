@@ -43,6 +43,8 @@ public class EspelhoLocacaoLinhaDto
     public int Item { get; set; }
     public int EquipamentoId { get; set; }
     public string Descricao { get; set; } = string.Empty;
+    // Marca + modelo do equipamento (ex.: "Dell Latitude 3420").
+    public string Equipamento { get; set; } = string.Empty;
     // Primeiro nome (com inicial do sobrenome quando há homônimos); "-" quando está sem usuário.
     public string Responsavel { get; set; } = string.Empty;
     public string? ResponsavelNome { get; set; }

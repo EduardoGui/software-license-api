@@ -314,4 +314,33 @@ public class EspelhoLocacaoServiceTests
         Assert.True(pdf.Length > 1500);
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
     }
+
+    [Fact]
+    public async Task GrupoComValoresDiferentes_SeparaPorValorMensal()
+    {
+        var (service, c) = CriarService();
+        var g = Grupo(c, "LOCAÇÃO DE NOTEBOOKS", "Locação de Notebook", 1);
+        var tipo = Tipo(c);
+        var a = Locado(c, tipo, g, "1", 400m, new DateOnly(2026, 6, 1));
+        var b = Locado(c, tipo, g, "2", 365m, new DateOnly(2026, 6, 1));
+        var d = Locado(c, tipo, g, "3", 400m, new DateOnly(2026, 6, 1));
+        a.Marca = "Lenovo"; a.Modelo = "P1";
+        c.SaveChanges();
+        foreach (var e in new[] { a, b, d })
+        {
+            Aloca(c, e, Pessoa(c, "Pessoa " + e.Patrimonio), new DateOnly(2026, 6, 1));
+        }
+
+        var espelho = await service.GerarAsync(Filtro(2026, 11));
+
+        Assert.Equal(2, espelho.Grupos.Count);
+        Assert.Contains("365,00", espelho.Grupos[0].Titulo);
+        Assert.Single(espelho.Grupos[0].Linhas);
+        Assert.Contains("400,00", espelho.Grupos[1].Titulo);
+        Assert.Equal(2, espelho.Grupos[1].Linhas.Count);
+        Assert.Equal([1, 2], espelho.Grupos[1].Linhas.Select(l => l.Item));
+        Assert.Equal(800m, espelho.Grupos[1].Subtotal);
+        Assert.Equal("Lenovo P1", espelho.Grupos[1].Linhas[0].Equipamento);
+        Assert.Equal(1165m, espelho.TotalBruto);
+    }
 }
