@@ -168,6 +168,7 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
                 });
             }
 
+            AjustarArredondamento(grupo.Linhas, diasBase);
             grupo.Subtotal = grupo.Linhas.Sum(l => l.Total);
             gruposDto.Add((porGrupo.Key.Chave.Ordem, grupo));
         }
@@ -236,6 +237,25 @@ public partial class EspelhoLocacaoService : IEspelhoLocacaoService
     }
 
     private record Rascunho(Equipamento Equipamento, LocacaoSegmento Segmento);
+
+    // Equipamento com várias linhas no mês (troca de usuário, lacunas): arredonda uma vez só,
+    // sobre o total de dias, e joga a diferença de centavos na última linha — evita 235,00 virar 234,99.
+    private static void AjustarArredondamento(List<EspelhoLocacaoLinhaDto> linhas, int diasBase)
+    {
+        foreach (var porEquipamento in linhas.GroupBy(l => l.EquipamentoId).Where(g => g.Count() > 1))
+        {
+            var valorMensal = porEquipamento.First().ValorMensal;
+            var dias = Math.Min(porEquipamento.Sum(l => l.Quantidade), diasBase);
+            var alvo = dias >= diasBase
+                ? valorMensal
+                : Math.Round(valorMensal * dias / diasBase, 2, MidpointRounding.AwayFromZero);
+            var diferenca = alvo - porEquipamento.Sum(l => l.Total);
+            if (diferenca != 0m)
+            {
+                porEquipamento.OrderBy(l => l.Fim).Last().Total += diferenca;
+            }
+        }
+    }
 
     private static (int Ordem, string Titulo, string DescricaoLinha) ChaveGrupo(Equipamento e)
     {

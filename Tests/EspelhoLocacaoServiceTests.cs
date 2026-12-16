@@ -343,4 +343,26 @@ public class EspelhoLocacaoServiceTests
         Assert.Equal("Lenovo P1", espelho.Grupos[1].Linhas[0].Equipamento);
         Assert.Equal(1165m, espelho.TotalBruto);
     }
+
+    [Fact]
+    public async Task EquipamentoComVariasLinhas_ArredondaUmaVezSobreOTotalDeDias()
+    {
+        var (service, c) = CriarService();
+        var g = Grupo(c, "LOCAÇÃO DE NOTEBOOKS", "Locação de Notebook", 1);
+        // 3769: Flávio 01-04/11 (4 dias), sem usuário 05-23/11 (19 dias), Backup depois: 23 dias = 180,17 (e não 31,33 + 148,83 = 180,16)
+        var a = Locado(c, Tipo(c), g, "3769", 235m, new DateOnly(2026, 2, 1));
+        Aloca(c, a, Pessoa(c, "Flávio"), new DateOnly(2026, 2, 1), new DateOnly(2026, 11, 4));
+        Aloca(c, a, null, new DateOnly(2026, 11, 24), reserva: true);
+        // 8559: 13 + 4 + 13 dias = mês cheio = 235,00 (e não 234,99)
+        var b = Locado(c, Tipo(c, "Notebook 2"), g, "8559", 235m, new DateOnly(2026, 9, 27));
+        Aloca(c, b, Pessoa(c, "Matheus"), new DateOnly(2026, 9, 27), new DateOnly(2026, 11, 13));
+        Aloca(c, b, Pessoa(c, "Daniel"), new DateOnly(2026, 11, 18));
+
+        var espelho = await service.GerarAsync(Filtro(2026, 11));
+
+        var linhas = espelho.Grupos.Single().Linhas;
+        Assert.Equal(180.17m, linhas.Where(l => l.Patrimonio == "3769").Sum(l => l.Total));
+        Assert.Equal(235m, linhas.Where(l => l.Patrimonio == "8559").Sum(l => l.Total));
+        Assert.Equal(415.17m, espelho.TotalBruto);
+    }
 }
