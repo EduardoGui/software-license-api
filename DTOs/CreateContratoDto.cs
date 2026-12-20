@@ -39,6 +39,10 @@ public class CreateContratoDto
     [MaxLength(200)]
     public string? ContatoAprovacaoEmail { get; set; }
 
+    // Prazo de vencimento/pagamento em texto livre, ex.: "30 dias corridos após a aprovação do BM".
+    [MaxLength(100)]
+    public string? PrazoPagamento { get; set; }
+
     [Required(ErrorMessage = "Ao menos um item é obrigatório.")]
     [MinLength(1, ErrorMessage = "Ao menos um item é obrigatório.")]
     public List<CreateContratoItemDto> Itens { get; set; } = [];

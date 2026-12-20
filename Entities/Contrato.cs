@@ -16,6 +16,7 @@ public class Contrato
     public string? Observacoes { get; set; }
     public string? ContatoAprovacaoNome { get; set; }
     public string? ContatoAprovacaoEmail { get; set; }
+    public string? PrazoPagamento { get; set; }
     public DateTime DataCriacao { get; set; }
     public DateTime DataAtualizacao { get; set; }
 

@@ -22,4 +22,8 @@ public class UpdateContratoDto
     [EmailAddress(ErrorMessage = "E-mail do contato de aprovação inválido.")]
     [MaxLength(200)]
     public string? ContatoAprovacaoEmail { get; set; }
+
+    // Prazo de vencimento/pagamento em texto livre, ex.: "30 dias corridos após a aprovação do BM".
+    [MaxLength(100)]
+    public string? PrazoPagamento { get; set; }
 }

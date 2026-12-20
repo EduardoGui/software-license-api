@@ -428,6 +428,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.Observacoes).HasMaxLength(2000);
             entity.Property(c => c.ContatoAprovacaoNome).HasMaxLength(150);
             entity.Property(c => c.ContatoAprovacaoEmail).HasMaxLength(200);
+            entity.Property(c => c.PrazoPagamento).HasMaxLength(100);
             entity.HasIndex(c => c.Numero).IsUnique();
             entity.HasOne(c => c.Fornecedor).WithMany().HasForeignKey(c => c.FornecedorId).OnDelete(DeleteBehavior.Restrict);
         });

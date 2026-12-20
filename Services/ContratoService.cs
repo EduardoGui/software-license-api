@@ -92,6 +92,7 @@ public class ContratoService : IContratoService
             Observacoes = contrato.Observacoes,
             ContatoAprovacaoNome = contrato.ContatoAprovacaoNome,
             ContatoAprovacaoEmail = contrato.ContatoAprovacaoEmail,
+            PrazoPagamento = contrato.PrazoPagamento,
             DataCriacao = contrato.DataCriacao,
             DataAtualizacao = contrato.DataAtualizacao,
             Itens = contrato.Itens.OrderBy(i => i.Id).Select(ParaItemDto).ToList(),
@@ -142,6 +143,7 @@ public class ContratoService : IContratoService
             Observacoes = dto.Observacoes,
             ContatoAprovacaoNome = dto.ContatoAprovacaoNome?.Trim(),
             ContatoAprovacaoEmail = dto.ContatoAprovacaoEmail?.Trim(),
+            PrazoPagamento = dto.PrazoPagamento?.Trim(),
             DataCriacao = agora,
             DataAtualizacao = agora,
             Itens = dto.Itens.Select(i => new ContratoItem
@@ -206,6 +208,7 @@ public class ContratoService : IContratoService
         contrato.Observacoes = dto.Observacoes;
         contrato.ContatoAprovacaoNome = dto.ContatoAprovacaoNome?.Trim();
         contrato.ContatoAprovacaoEmail = dto.ContatoAprovacaoEmail?.Trim();
+        contrato.PrazoPagamento = dto.PrazoPagamento?.Trim();
         contrato.DataAtualizacao = _timeProvider.GetUtcNow().UtcDateTime;
 
         await _context.SaveChangesAsync();
@@ -1506,6 +1509,7 @@ public class ContratoService : IContratoService
         Observacoes = c.Observacoes,
         ContatoAprovacaoNome = c.ContatoAprovacaoNome,
         ContatoAprovacaoEmail = c.ContatoAprovacaoEmail,
+        PrazoPagamento = c.PrazoPagamento,
         QuantidadeItens = c.Itens.Count,
         DataCriacao = c.DataCriacao,
         DataAtualizacao = c.DataAtualizacao,

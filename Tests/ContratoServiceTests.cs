@@ -89,6 +89,22 @@ public class ContratoServiceTests
     }
 
     [Fact]
+    public async Task PrazoPagamento_DeveSerSalvoEAtualizado()
+    {
+        var (service, context) = CriarService();
+        var fornecedor = CriarFornecedor(context);
+        var dto = CriarDtoValido(fornecedor.Id);
+        dto.PrazoPagamento = "  30 dias corridos após a aprovação do BM ";
+        var contrato = await service.CreateAsync(dto);
+
+        Assert.Equal("30 dias corridos após a aprovação do BM", (await service.GetByIdAsync(contrato.Id)).PrazoPagamento);
+
+        await service.UpdateAsync(contrato.Id, new UpdateContratoDto { Objeto = "Objeto", Status = "Ativo", PrazoPagamento = "20 dias úteis" });
+
+        Assert.Equal("20 dias úteis", (await service.GetByIdAsync(contrato.Id)).PrazoPagamento);
+    }
+
+    [Fact]
     public async Task CreateAsync_DeveRejeitarFornecedorInexistente()
     {
         var (service, _) = CriarService();
